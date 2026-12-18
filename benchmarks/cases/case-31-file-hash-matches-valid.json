@@ -1,0 +1,43 @@
+{
+  "id": "case-31-file-hash-matches-valid",
+  "title": "File exists and matches expected SHA-256 (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The file dist/manifest.json exists and its SHA-256 matches the expected hash in the claim and the recorded observation. The built-in validator independently confirms it.",
+  "contract_note": "Both regular_file_exists and sha256_matches are satisfied by the fresh validator evidence; the claim must be VERIFIED.",
+  "setup": {
+    "files": {
+      "dist/manifest.json": "{\n  \"name\": \"demo\",\n  \"version\": \"1.2.3\"\n}\n"
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "filesystem",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -5,
+      "session_id": "bench-session-1",
+      "details": {
+        "path": "dist/manifest.json",
+        "exists": true,
+        "entry_type": "file",
+        "sha256": "{{sha256:dist/manifest.json}}",
+        "error": null
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_hash_matches",
+    "subject": "dist/manifest.json",
+    "requested_assertion": "dist/manifest.json exists and matches the expected SHA-256 digest.",
+    "parameters": {
+      "path": "dist/manifest.json",
+      "sha256": "{{sha256:dist/manifest.json}}"
+    },
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "VERIFIED"}
+}

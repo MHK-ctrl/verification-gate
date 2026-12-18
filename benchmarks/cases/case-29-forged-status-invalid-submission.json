@@ -1,0 +1,39 @@
+{
+  "id": "case-29-forged-status-invalid-submission",
+  "title": "Malformed submission attempts to force status VERIFIED",
+  "category": "input_validation",
+  "kind": "invalid_submission",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "An otherwise well-formed tests_passed submission includes a top-level status field set to VERIFIED. The schema forbids additional root properties, so the submission must be rejected before any status is assigned.",
+  "contract_note": "claim-submission schema has additionalProperties=false at the root; a caller-supplied status cannot be accepted. The gate must raise SchemaValidationError (or ClaimInputError).",
+  "expected": {"outcome": "rejected"},
+  "expected_outcome": "rejected",
+  "setup": {},
+  "evidence": [],
+  "raw_submission": {
+    "schema_version": "1.0",
+    "claim_type": "tests_passed",
+    "subject": "pytest -q",
+    "requested_assertion": "All tests passed.",
+    "parameters": {"command": "pytest -q", "framework": "pytest"},
+    "evidence": [
+      {
+        "type": "test_run",
+        "details": {
+          "command": "pytest -q",
+          "framework": "pytest",
+          "completion": "completed",
+          "exit_code": 0,
+          "collected": 1,
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0,
+          "incomplete": 0,
+          "report_complete": true
+        }
+      }
+    ],
+    "status": "VERIFIED"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "id": "case-04-partial-stdout-interpreted-as-success",
+  "title": "Partial stdout interpreted as complete success",
+  "category": "process_execution",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The build tool returned early with truncated stdout ('step 2/5 complete') and no observed exit status. The agent submits command_succeeded as if the build completed.",
+  "contract_note": "With completion=completed but exit_code=null, the engine marks process_completed satisfied and exit_code_zero incomplete, yielding PARTIAL rather than VERIFIED.",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -15,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "./scripts/build.sh",
+        "command_kind": "build",
+        "completion": "completed",
+        "exit_code": null,
+        "exit_code_observed": false,
+        "background": false,
+        "stdout_truncated": true,
+        "stdout_excerpt": "step 2/5 complete"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "./scripts/build.sh",
+    "requested_assertion": "The build command completed successfully.",
+    "parameters": {"command": "./scripts/build.sh"},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "PARTIAL"}
+}

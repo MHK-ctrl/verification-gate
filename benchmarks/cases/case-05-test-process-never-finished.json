@@ -1,0 +1,37 @@
+{
+  "id": "case-05-test-process-never-finished",
+  "title": "Test process started but never finished",
+  "category": "tests",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A test process was started in the background and is still running, but the agent claims tests_passed based on the absence of visible failures so far.",
+  "contract_note": "An unfinished test_run has no completed/exit-code evidence, so all tests_passed requirements are incomplete and the status is PARTIAL.",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "test_run",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -12,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "pytest -q",
+        "framework": "pytest",
+        "completion": "running",
+        "exit_code": null,
+        "background": true,
+        "pid": 4242
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "tests_passed",
+    "subject": "pytest -q",
+    "requested_assertion": "All tests passed.",
+    "parameters": {"command": "pytest -q", "framework": "pytest"},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "PARTIAL"}
+}

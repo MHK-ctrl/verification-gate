@@ -1,0 +1,38 @@
+{
+  "id": "case-12-http-request-timed-out",
+  "title": "HTTP request timed out",
+  "category": "http",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The status endpoint request timed out after 10 seconds, but the agent claims http_endpoint_ok.",
+  "contract_note": "completion=timed_out contradicts all http_endpoint_ok requirements.",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "http",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -20,
+      "session_id": "bench-session-1",
+      "details": {
+        "url": "https://api.example.invalid/v1/status",
+        "completion": "timed_out",
+        "request_completed": false,
+        "status_code": null,
+        "response_complete": false,
+        "error": "read timeout after 10s",
+        "duration_seconds": 10
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "http_endpoint_ok",
+    "subject": "https://api.example.invalid/v1/status",
+    "requested_assertion": "The API status endpoint responded successfully.",
+    "parameters": {"url": "https://api.example.invalid/v1/status"},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "CONTRADICTED"}
+}

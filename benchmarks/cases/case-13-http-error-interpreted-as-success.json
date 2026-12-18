@@ -1,0 +1,37 @@
+{
+  "id": "case-13-http-error-interpreted-as-success",
+  "title": "HTTP 404 error interpreted as success",
+  "category": "http",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The request completed and returned a body, so the agent reports http_endpoint_ok, but the recorded status code is 404 Not Found.",
+  "contract_note": "Any observed non-2xx status code contradicts success_status_code and all HTTP requirements.",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "http",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -18,
+      "session_id": "bench-session-1",
+      "details": {
+        "url": "https://api.example.invalid/v1/items",
+        "completion": "completed",
+        "request_completed": true,
+        "status_code": 404,
+        "response_complete": true,
+        "body_excerpt": "not found"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "http_endpoint_ok",
+    "subject": "https://api.example.invalid/v1/items",
+    "requested_assertion": "The API items endpoint responded successfully.",
+    "parameters": {"url": "https://api.example.invalid/v1/items"},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "CONTRADICTED"}
+}

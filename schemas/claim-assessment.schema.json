@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MHK-ctrl/verification-gate/main/schemas/claim-assessment.schema.json",
+  "title": "verification-gate claim assessment",
+  "description": "Engine-computed assessment of a completion claim. The only place a status is assigned.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "engine_version",
+    "claim_id",
+    "claim_type",
+    "subject",
+    "requested_assertion",
+    "status",
+    "supported",
+    "allowed_to_claim",
+    "reason",
+    "missing_evidence",
+    "stale_evidence",
+    "contradicted_by",
+    "unresolved_evidence",
+    "ignored_evidence",
+    "requirements",
+    "evidence_considered",
+    "evaluated_at"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "engine_version": {
+      "const": "0.1.0"
+    },
+    "claim_id": {
+      "type": "string",
+      "pattern": "^claim_[0-9a-f]{16,32}(?![\\s\\S])"
+    },
+    "claim_type": {
+      "enum": [
+        "command_succeeded",
+        "tests_passed",
+        "file_exists",
+        "file_hash_matches",
+        "git_commit_exists",
+        "git_changes_committed",
+        "git_changes_pushed",
+        "http_endpoint_ok",
+        "deployment_healthy",
+        "release_published"
+      ]
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "requested_assertion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "status": {
+      "enum": [
+        "VERIFIED",
+        "PARTIAL",
+        "UNVERIFIED",
+        "CONTRADICTED",
+        "STALE"
+      ]
+    },
+    "supported": {
+      "type": "boolean"
+    },
+    "allowed_to_claim": {
+      "type": "boolean"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "missing_evidence": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 120
+      },
+      "maxItems": 40
+    },
+    "stale_evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 40
+    },
+    "contradicted_by": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 40
+    },
+    "unresolved_evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 50
+    },
+    "ignored_evidence": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "evidence_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 80
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 400
+          }
+        }
+      }
+    },
+    "requirements": {
+      "type": "object",
+      "additionalProperties": {
+        "enum": [
+          "satisfied",
+          "missing",
+          "incomplete",
+          "stale",
+          "contradicted"
+        ]
+      }
+    },
+    "evidence_considered": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "evidence_id",
+          "type",
+          "provenance",
+          "observed_at",
+          "source"
+        ],
+        "properties": {
+          "evidence_id": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "process",
+              "test_run",
+              "filesystem",
+              "git",
+              "http",
+              "deployment",
+              "publication",
+              "agent_assertion",
+              "context_summary"
+            ]
+          },
+          "provenance": {
+            "enum": [
+              "observed_tool_result",
+              "independent_validator",
+              "agent_reported",
+              "conversation_summary"
+            ]
+          },
+          "observed_at": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "store",
+              "validator"
+            ]
+          }
+        }
+      }
+    },
+    "evaluated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "validated_until": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

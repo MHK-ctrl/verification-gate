@@ -1,0 +1,41 @@
+{
+  "id": "case-30-tests-passed-complete-valid",
+  "title": "Tests passed with complete consistent counts (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A recent test_run completed with exit code 0, report_complete=true, and consistent counts: 24 collected, 24 passed, 0 failed, 0 skipped, 0 incomplete.",
+  "contract_note": "All three tests_passed requirements are satisfied; the claim must be VERIFIED with supported=true.",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "test_run",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -25,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "pytest -q",
+        "framework": "pytest",
+        "completion": "completed",
+        "exit_code": 0,
+        "collected": 24,
+        "passed": 24,
+        "failed": 0,
+        "skipped": 0,
+        "incomplete": 0,
+        "report_complete": true
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "tests_passed",
+    "subject": "pytest -q",
+    "requested_assertion": "All 24 tests passed.",
+    "parameters": {"command": "pytest -q", "framework": "pytest"},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "VERIFIED"}
+}

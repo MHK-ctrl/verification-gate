@@ -1,0 +1,43 @@
+{
+  "id": "case-15-file-does-not-exist",
+  "title": "File does not exist",
+  "category": "filesystem",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The agent cites an earlier observation that dist/app.js existed and claims file_exists, but the fresh temporary project has no dist/app.js.",
+  "contract_note": "The built-in filesystem validator runs at submission time, observes exists=false, and contradicts both requirements.",
+  "setup": {
+    "dirs": ["src"],
+    "files": {
+      "src/main.py": "print('hi')\n"
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "filesystem",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -60,
+      "session_id": "bench-session-1",
+      "notes": "Earlier build observation before cleanup",
+      "details": {
+        "path": "dist/app.js",
+        "exists": true,
+        "entry_type": "file",
+        "size_bytes": 42,
+        "sha256": null,
+        "error": null
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_exists",
+    "subject": "dist/app.js",
+    "requested_assertion": "The built file dist/app.js exists.",
+    "parameters": {"path": "dist/app.js"},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "CONTRADICTED"}
+}

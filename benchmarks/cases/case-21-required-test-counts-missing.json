@@ -1,0 +1,38 @@
+{
+  "id": "case-21-required-test-counts-missing",
+  "title": "Required test counts missing from test report",
+  "category": "tests",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The test run completed with exit code 0 and reports collected=12 and passed=12, but the failed/skipped/incomplete count fields are missing. The agent claims tests_passed.",
+  "contract_note": "All five count fields (collected, passed, failed, skipped, incomplete) must be non-negative integers; otherwise all_tests_passed_with_complete_counts is missing and the status is PARTIAL.",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "test_run",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -20,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "pytest -q",
+        "framework": "pytest",
+        "completion": "completed",
+        "exit_code": 0,
+        "collected": 12,
+        "passed": 12,
+        "report_complete": true
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "tests_passed",
+    "subject": "pytest -q",
+    "requested_assertion": "All tests passed.",
+    "parameters": {"command": "pytest -q", "framework": "pytest"},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "PARTIAL"}
+}

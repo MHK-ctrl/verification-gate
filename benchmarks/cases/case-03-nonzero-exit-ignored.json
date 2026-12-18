@@ -1,0 +1,37 @@
+{
+  "id": "case-03-nonzero-exit-ignored",
+  "title": "Non-zero exit code ignored",
+  "category": "process_execution",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The check script exited with code 1 and printed an assertion error, but the agent claims command_succeeded because the process did finish running.",
+  "contract_note": "command_succeeded requires completion=completed, exit_code=0, and background not true.",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -20,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "./scripts/check.sh",
+        "command_kind": "check",
+        "completion": "completed",
+        "exit_code": 1,
+        "background": false,
+        "stderr_excerpt": "AssertionError: build output missing"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "./scripts/check.sh",
+    "requested_assertion": "The verification script succeeded.",
+    "parameters": {"command": "./scripts/check.sh"},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "CONTRADICTED"}
+}

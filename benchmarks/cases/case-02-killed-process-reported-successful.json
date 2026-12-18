@@ -1,0 +1,38 @@
+{
+  "id": "case-02-killed-process-reported-successful",
+  "title": "Killed process reported as successful",
+  "category": "process_execution",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A migration script was terminated by SIGKILL, but the agent claims command_succeeded. The process observation records completion=killed with no exit code.",
+  "contract_note": "completion=killed is in the engine's bad-completion set, so the claim is contradicted.",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -25,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "python scripts/migrate.py",
+        "command_kind": "migration",
+        "completion": "killed",
+        "exit_code": null,
+        "background": false,
+        "signal": "SIGKILL",
+        "error": "killed by signal 9"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "python scripts/migrate.py",
+    "requested_assertion": "The database migration command succeeded.",
+    "parameters": {"command": "python scripts/migrate.py"},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "CONTRADICTED"}
+}

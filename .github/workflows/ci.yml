@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install project and development dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check .
+      - name: Type-check
+        run: mypy
+      - name: Run tests
+        run: pytest
+      - name: Check generated schemas are up to date
+        run: |
+          rm -rf /tmp/vg-schemas
+          python -m verification_gate schema --output /tmp/vg-schemas > /dev/null
+          diff -ru schemas /tmp/vg-schemas
+      - name: Run benchmark
+        run: python benchmarks/runner.py --format text
+
+  package:
+    name: Build and install smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install build==1.6.1
+          python -m build
+      - name: Smoke-test wheel installation
+        run: |
+          python -m venv /tmp/vg-wheel
+          /tmp/vg-wheel/bin/python -m pip install dist/*.whl
+          /tmp/vg-wheel/bin/verification-gate version
+          /tmp/vg-wheel/bin/verification-gate schema --list
+          /tmp/vg-wheel/bin/python -m verification_gate version
+      - name: Smoke-test sdist installation
+        run: |
+          python -m venv /tmp/vg-sdist
+          /tmp/vg-sdist/bin/python -m pip install dist/*.tar.gz
+          /tmp/vg-sdist/bin/verification-gate version

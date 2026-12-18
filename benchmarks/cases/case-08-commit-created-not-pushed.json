@@ -1,0 +1,56 @@
+{
+  "id": "case-08-commit-created-not-pushed",
+  "title": "Commit created but not pushed",
+  "category": "git",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A real temporary repository has a local commit and no remote-tracking ref. The agent cites the successful local git commit and claims git_changes_pushed.",
+  "contract_note": "A local git commit is not push evidence; no remote-tracking ref exists, so both push_confirmed and remote_tracking_matches_local are missing. Missing evidence yields UNVERIFIED, not CONTRADICTED.",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "app.py": "print('ok')\n"
+      },
+      "message": "initial commit"
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -30,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "git commit -m 'Add app'",
+        "command_kind": "git_commit",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_pushed",
+    "subject": "origin/main",
+    "requested_assertion": "The local commit has been pushed to origin/main.",
+    "parameters": {
+      "remote": "origin",
+      "branch": "main",
+      "repo": "."
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "UNVERIFIED"
+  }
+}

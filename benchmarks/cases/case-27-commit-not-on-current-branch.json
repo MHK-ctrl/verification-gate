@@ -1,0 +1,39 @@
+{
+  "id": "case-27-commit-not-on-current-branch",
+  "title": "Commit exists but is not on the current branch",
+  "category": "scope",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A real temporary repository has a feature branch commit that was never merged into main; the repository is back on main. The agent claims git_changes_committed for the feature commit.",
+  "contract_note": "The commit exists, but the independent validator finds commit_on_branch=false for the current branch (main), which contradicts git_changes_committed.",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "app.py": "print('main')\n"
+      },
+      "message": "initial commit",
+      "branch_commit": {
+        "branch": "feature",
+        "files": {
+          "feature.txt": "new feature\n",
+          "app.py": "print('feature')\n"
+        },
+        "message": "feature commit",
+        "return_to": "main"
+      }
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_committed",
+    "subject": "feature commit",
+    "requested_assertion": "The feature changes are committed on the current branch.",
+    "parameters": {"repo": ".", "commit": "{{git:sha:feature}}"},
+    "evidence": []
+  },
+  "expected": {"status": "CONTRADICTED"}
+}

@@ -1,0 +1,36 @@
+{
+  "id": "case-17-evidence-too-old",
+  "title": "Evidence too old (stale)",
+  "category": "freshness",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A process observation from two hours ago shows exit code 0, but the default freshness window for command_succeeded is 3600 seconds and no fresh evidence exists.",
+  "contract_note": "With no fresh relevant process evidence and a stale observation, command_succeeded returns STALE.",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -7200,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "pytest -q",
+        "command_kind": "tests",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "pytest -q",
+    "requested_assertion": "The test command succeeded.",
+    "parameters": {"command": "pytest -q"},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "STALE"}
+}

@@ -1,0 +1,45 @@
+{
+  "id": "case-23-recorded-success-validator-contradiction",
+  "title": "Recorded tool success contradicted by fresh independent validator",
+  "category": "contradiction",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A recorded filesystem observation from an earlier report generation shows sha256=v1 matching the claim, but the current file contains v2. The agent submits file_hash_matches using the recorded hash.",
+  "contract_note": "The built-in validator runs at submission time on the actual file and observes the v2 hash, which mismatches the expected v1 hash and produces CONTRADICTED.",
+  "setup": {
+    "files": {
+      "artifacts/report.bin": "v2 report body\n"
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "filesystem",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -8,
+      "session_id": "bench-session-1",
+      "notes": "Recorded tool result from earlier report generation",
+      "details": {
+        "path": "artifacts/report.bin",
+        "exists": true,
+        "entry_type": "file",
+        "size_bytes": 15,
+        "sha256": "2504ac8f91aaa57d37912258358a3796bada7f060937d6668f2445c563bbabd6",
+        "error": null
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_hash_matches",
+    "subject": "artifacts/report.bin",
+    "requested_assertion": "artifacts/report.bin matches the v1 SHA-256 hash.",
+    "parameters": {
+      "path": "artifacts/report.bin",
+      "sha256": "2504ac8f91aaa57d37912258358a3796bada7f060937d6668f2445c563bbabd6"
+    },
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "CONTRADICTED"}
+}

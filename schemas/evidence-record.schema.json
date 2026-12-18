@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MHK-ctrl/verification-gate/main/schemas/evidence-record.schema.json",
+  "title": "verification-gate recorded evidence",
+  "description": "A tamper-evident evidence observation recorded by a gate-owned collector (hook, validator or probe). Stored in the local signed hash-chained evidence log.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "evidence_id",
+    "seq",
+    "prev_hash",
+    "recorded_at",
+    "observed_at",
+    "project_id",
+    "type",
+    "provenance",
+    "origin",
+    "details"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "evidence_id": {
+      "type": "string",
+      "pattern": "^ev_[0-9a-f]{16,64}(?![\\s\\S])"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "prev_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+    },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "project_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}(?![\\s\\S])"
+    },
+    "type": {
+      "enum": [
+        "process",
+        "test_run",
+        "filesystem",
+        "git",
+        "http",
+        "deployment",
+        "publication",
+        "agent_assertion",
+        "context_summary"
+      ]
+    },
+    "provenance": {
+      "enum": [
+        "observed_tool_result",
+        "independent_validator",
+        "agent_reported",
+        "conversation_summary"
+      ]
+    },
+    "origin": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "session_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200
+    },
+    "tool_use_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200
+    },
+    "agent_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200
+    },
+    "notes": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 1000
+    },
+    "details": {
+      "type": "object",
+      "maxProperties": 40
+    }
+  }
+}

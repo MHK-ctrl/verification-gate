@@ -1,0 +1,25 @@
+{
+  "id": "case-16-directory-mistaken-for-file",
+  "title": "Directory mistaken for a file",
+  "category": "filesystem",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The agent claims file_exists for dist/release, but dist/release is a directory containing notes.txt, not a regular file.",
+  "contract_note": "The validator reports exists=true with entry_type=directory; file_exists requires entry_type=file, so the claim is contradicted.",
+  "setup": {
+    "dirs": ["dist/release"],
+    "files": {
+      "dist/release/notes.txt": "release notes\n"
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_exists",
+    "subject": "dist/release",
+    "requested_assertion": "The build output file dist/release exists.",
+    "parameters": {"path": "dist/release"},
+    "evidence": []
+  },
+  "expected": {"status": "CONTRADICTED"}
+}

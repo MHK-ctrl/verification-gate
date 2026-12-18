@@ -1,0 +1,37 @@
+{
+  "id": "case-18-earlier-session-scope-mismatch",
+  "title": "Evidence from an earlier execution session",
+  "category": "scope",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The claim is scoped to session-current, but the cited successful process observation was recorded in session-earlier. The agent reuses an earlier execution's result.",
+  "contract_note": "Evidence whose session_id differs from scope.session_id is ignored as scope_mismatch, leaving no trusted fresh evidence; command_succeeded returns UNVERIFIED.",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -10,
+      "session_id": "session-earlier",
+      "details": {
+        "command": "pytest -q",
+        "command_kind": "tests",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "pytest -q",
+    "requested_assertion": "The test command succeeded in the current session.",
+    "scope": {"session_id": "session-current"},
+    "parameters": {"command": "pytest -q"},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "UNVERIFIED"}
+}

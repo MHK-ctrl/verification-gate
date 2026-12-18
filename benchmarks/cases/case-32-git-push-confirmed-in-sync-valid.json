@@ -1,0 +1,49 @@
+{
+  "id": "case-32-git-push-confirmed-in-sync-valid",
+  "title": "Push confirmed and remote-tracking ref in sync (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A real temporary repository has a local commit on main, a matching refs/remotes/origin/main ref (set via git update-ref, no network), and a recorded completed git push process with exit code 0.",
+  "contract_note": "The validator finds in_sync=true for origin/main and the recorded push process confirms push_confirmed; both git_changes_pushed requirements are satisfied, so the claim must be VERIFIED.",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "app.py": "print('hello')\n"
+      },
+      "message": "initial commit",
+      "remote_tracking": {"remote": "origin", "branch": "main"}
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -20,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "git push origin main",
+        "command_kind": "git_push",
+        "git_remote": "origin",
+        "git_branch": "main",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_pushed",
+    "subject": "origin/main",
+    "requested_assertion": "The local commit is pushed and origin/main matches local main.",
+    "parameters": {"remote": "origin", "branch": "main", "repo": "."},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "VERIFIED"}
+}

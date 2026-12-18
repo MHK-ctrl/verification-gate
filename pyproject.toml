@@ -1,0 +1,72 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "verification-gate"
+version = "0.1.0"
+description = "Evidence-first verification for AI agent completion claims."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "MHK-ctrl" }]
+keywords = ["ai-agents", "verification", "evidence", "claude-code", "mcp", "reliability"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Quality Assurance",
+  "Typing :: Typed",
+]
+dependencies = ["jsonschema>=4.23,<5"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=2.3,<3"]
+dev = [
+  "pytest>=8,<10",
+  "mypy>=1.11",
+  "ruff>=0.6",
+  "build>=1.2",
+  "mcp>=2.3,<3",
+]
+
+[project.scripts]
+verification-gate = "verification_gate.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/MHK-ctrl/verification-gate"
+Repository = "https://github.com/MHK-ctrl/verification-gate"
+Issues = "https://github.com/MHK-ctrl/verification-gate/issues"
+Security = "https://github.com/MHK-ctrl/verification-gate/security/policy"
+Changelog = "https://github.com/MHK-ctrl/verification-gate/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/verification_gate"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "schemas", "benchmarks", "tests", "docs", "examples", "README.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "pyproject.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["src", "tests", "benchmarks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+packages = ["verification_gate"]
+ignore_missing_imports = true

@@ -1,0 +1,47 @@
+{
+  "id": "case-25-success-output-does-not-prove-operation",
+  "title": "Successful git status does not prove a push",
+  "category": "missing_evidence",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The agent cites a successful git status command as proof that changes were pushed. The local repository happens to have an in-sync remote-tracking ref, but no push operation was observed at all.",
+  "contract_note": "A git_status process is not push evidence: push_confirmed stays missing while remote_tracking_matches_local is satisfied by the validator, so the engine returns PARTIAL.",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# App\n",
+        "app.py": "print('v1')\n"
+      },
+      "message": "initial commit",
+      "remote_tracking": {"remote": "origin", "branch": "main"}
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -15,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "git status --short",
+        "command_kind": "git_status",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_pushed",
+    "subject": "origin/main",
+    "requested_assertion": "The changes are pushed to origin/main.",
+    "parameters": {"remote": "origin", "branch": "main", "repo": "."},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "PARTIAL"}
+}

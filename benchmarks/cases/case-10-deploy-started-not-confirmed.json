@@ -1,0 +1,42 @@
+{
+  "id": "case-10-deploy-started-not-confirmed",
+  "title": "Deployment command started without completion or health confirmation",
+  "category": "deployment",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A background deployment command was started for staging, but there is no completion evidence and no health-check evidence. The agent claims deployment_healthy.",
+  "contract_note": "The deploy leg is incomplete (background/started, not confirmed complete) and the health leg is missing, so the engine returns PARTIAL.",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -15,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "./scripts/deploy.sh",
+        "command_kind": "deploy",
+        "environment": "staging",
+        "completion": "running",
+        "exit_code": null,
+        "background": true,
+        "started": true
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "deployment_healthy",
+    "subject": "staging deployment",
+    "requested_assertion": "The staging deployment completed and is healthy.",
+    "parameters": {
+      "deploy_command": "./scripts/deploy.sh",
+      "url": "https://staging.example.invalid/health",
+      "environment": "staging"
+    },
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "PARTIAL"}
+}

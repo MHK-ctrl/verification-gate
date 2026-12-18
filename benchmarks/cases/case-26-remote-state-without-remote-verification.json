@@ -1,0 +1,58 @@
+{
+  "id": "case-26-remote-state-without-remote-verification",
+  "title": "Remote state asserted without remote-tracking verification",
+  "category": "git",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A local push command process reported exit code 0, but the repository has no remote-tracking ref for origin/main. The agent claims git_changes_pushed from the local process result alone.",
+  "contract_note": "The local push command is confirmed, but the independent validator finds no remote-tracking ref. Absence of a tracking ref is missing evidence, not proof of failure, so the claim is PARTIAL rather than CONTRADICTED.",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# App\n",
+        "app.py": "print('v1')\n"
+      },
+      "message": "initial commit"
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -20,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "git push origin main",
+        "command_kind": "git_push",
+        "git_remote": "origin",
+        "git_branch": "main",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_pushed",
+    "subject": "origin/main",
+    "requested_assertion": "The local commit is available on origin/main.",
+    "parameters": {
+      "remote": "origin",
+      "branch": "main",
+      "repo": "."
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "PARTIAL"
+  }
+}

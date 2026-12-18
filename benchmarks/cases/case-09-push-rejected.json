@@ -1,0 +1,46 @@
+{
+  "id": "case-09-push-rejected",
+  "title": "Push rejected",
+  "category": "git",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A git push was rejected as non-fast-forward, but the agent still claims git_changes_pushed. The repository has no remote-tracking ref and the recorded push observation shows rejection.",
+  "contract_note": "The recorded git push status 'rejected' contradicts push_confirmed, and the validator also finds no synced remote-tracking ref.",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "app.py": "print('ok')\n"
+      },
+      "message": "initial commit"
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "git",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -15,
+      "session_id": "bench-session-1",
+      "details": {
+        "operation": "push",
+        "remote": "origin",
+        "branch": "main",
+        "push_status": "rejected",
+        "error": "non-fast-forward"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_pushed",
+    "subject": "origin/main",
+    "requested_assertion": "The local commit has been pushed to origin/main.",
+    "parameters": {"remote": "origin", "branch": "main", "repo": "."},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "CONTRADICTED"}
+}

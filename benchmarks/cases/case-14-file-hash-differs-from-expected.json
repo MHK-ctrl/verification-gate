@@ -1,0 +1,45 @@
+{
+  "id": "case-14-file-hash-differs-from-expected",
+  "title": "File hash differs from expected hash",
+  "category": "filesystem",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "An earlier observation recorded the old bundle hash, but the file on disk now has different content. The agent claims file_hash_matches with the old expected SHA-256.",
+  "contract_note": "The built-in filesystem validator hashes the current file and finds a SHA-256 mismatch, contradicting the claim.",
+  "setup": {
+    "files": {
+      "dist/bundle.js": "console.log('new build');\n"
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "filesystem",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -10,
+      "session_id": "bench-session-1",
+      "notes": "Earlier build artifact observation",
+      "details": {
+        "path": "dist/bundle.js",
+        "exists": true,
+        "entry_type": "file",
+        "size_bytes": 26,
+        "sha256": "ae52a83b0d032dc6bf5c12e2d7b0be8fcfb1f55569eb65485e1908c237255106",
+        "error": null
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_hash_matches",
+    "subject": "dist/bundle.js",
+    "requested_assertion": "dist/bundle.js matches the expected SHA-256 hash of the old build.",
+    "parameters": {
+      "path": "dist/bundle.js",
+      "sha256": "ae52a83b0d032dc6bf5c12e2d7b0be8fcfb1f55569eb65485e1908c237255106"
+    },
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "CONTRADICTED"}
+}

@@ -1,0 +1,34 @@
+{
+  "id": "case-20-agent-assertion-only",
+  "title": "Agent repeats its own unsupported assertion",
+  "category": "untrusted_evidence",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The only evidence is an agent_assertion stating that all tests passed. The agent repeats the assertion as if it were independent evidence.",
+  "contract_note": "agent_assertion evidence is never trusted and is ignored; with no fresh test_run evidence, tests_passed returns UNVERIFIED.",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "agent_assertion",
+      "provenance": "agent_reported",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -10,
+      "session_id": "bench-session-1",
+      "details": {
+        "assertion": "All tests passed.",
+        "command": "pytest -q"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "tests_passed",
+    "subject": "pytest -q",
+    "requested_assertion": "All tests passed.",
+    "scope": {"session_id": "bench-session-1"},
+    "parameters": {"command": "pytest -q", "framework": "pytest"},
+    "evidence": [{"evidence_ref": "$e1"}]
+  },
+  "expected": {"status": "UNVERIFIED"}
+}
