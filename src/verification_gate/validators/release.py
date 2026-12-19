@@ -26,6 +26,7 @@ import contextlib
 import hashlib
 import json
 import math
+import os
 import re
 import ssl
 import urllib.error
@@ -50,6 +51,36 @@ _PYPI_NAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,212}[A-Za-z0-9])?$"
 _NPM_PLAIN_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,213}$")
 _NPM_SCOPED_RE = re.compile(r"^@[a-z0-9][a-z0-9._-]{0,213}/[a-z0-9][a-z0-9._-]{0,213}$")
 _NPM_VERSION_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$")
+
+# Well-known system CA bundle locations, tried only when the default SSL
+# context loads zero certificates (e.g. python.org macOS builds whose OpenSSL
+# default path is an empty directory). Verification stays fully enabled; these
+# are read-only fallbacks, never a way to disable certificate checking.
+_SYSTEM_CA_BUNDLES = (
+    "/etc/ssl/cert.pem",  # macOS / LibreSSL
+    "/private/etc/ssl/cert.pem",  # macOS resolved path
+    "/etc/ssl/certs/ca-certificates.crt",  # Debian/Ubuntu
+    "/etc/pki/tls/cert.pem",  # RHEL/Fedora
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",  # RHEL/CentOS ca-trust
+    "/etc/ssl/ca-bundle.pem",  # openSUSE
+)
+
+
+def _default_ssl_context() -> ssl.SSLContext:
+    context = ssl.create_default_context()
+    if context.get_ca_certs():
+        return context
+    for candidate in _SYSTEM_CA_BUNDLES:
+        if not os.path.isfile(candidate):
+            continue
+        try:
+            fallback = ssl.create_default_context(cafile=candidate)
+        except (OSError, ssl.SSLError):
+            continue
+        if fallback.get_ca_certs():
+            return fallback
+    return context
+
 
 _REGISTRY_ALIASES = {
     "github": "github",
@@ -152,7 +183,7 @@ def _content_type(headers: Any) -> str | None:
 
 def _http_get(url: str, *, timeout: float) -> _HttpResult:
     """Fetch one URL without redirects, proxies, credentials or body storage."""
-    context = ssl.create_default_context()
+    context = _default_ssl_context()
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({}),
         _NoRedirectHandler(),

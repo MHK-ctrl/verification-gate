@@ -1,7 +1,7 @@
 {
   "name": "verification-gate",
   "displayName": "Verification Gate",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Evidence-first verification for AI agent completion claims",
   "author": {
     "name": "MHK-ctrl"
@@ -44,45 +44,7 @@
       "args": [
         "mcp"
       ],
-      "alwaysLoad": true,
-      "env": {
-        "VERIFICATION_GATE_STATE_DIR": "${user_config.stateDir}"
-      }
-    }
-  },
-  "userConfig": {
-    "mode": {
-      "type": "string",
-      "title": "Verification Mode",
-      "description": "Enforcement mode: advisory (warn only), strict (block unsupported claims), or disabled",
-      "default": "advisory",
-      "options": [
-        "advisory",
-        "strict",
-        "disabled"
-      ]
-    },
-    "stateDir": {
-      "type": "string",
-      "title": "State Directory",
-      "description": "Override the default evidence store directory (default: ~/.local/state/verification-gate)",
-      "required": false
-    },
-    "strictBlockLimit": {
-      "type": "number",
-      "title": "Strict Mode Block Limit",
-      "description": "Maximum consecutive blocks before allowing turn to end (default: 3)",
-      "default": 3,
-      "min": 1,
-      "max": 10
-    },
-    "evidenceFreshnessMinutes": {
-      "type": "number",
-      "title": "Default Evidence Freshness (minutes)",
-      "description": "Default maximum age for evidence before it's considered stale (default: 10)",
-      "default": 10,
-      "min": 1,
-      "max": 10080
+      "alwaysLoad": true
     }
   },
   "icon": ".claude-plugin/icon.png"

@@ -33,7 +33,7 @@ boundaries.
 | **L6 — Freshness is time-based, not event-based** | **Mitigated** · Architecture · Medium | Filesystem and git claims re-run validators at evaluation time; live remote and release observations are point-in-time; freshness/expiry bound recorded evidence. | `engine._run_validators`; `validators/filesystem.py`; `validators/git.py`; `engine._evaluate`; `tests/unit/test_engine.py::test_expired_evidence_is_stale`. | A change outside the re-observed paths is invisible; time windows cannot detect state changes. |
 | **L7 — `validated_until` informational** | **Irreducible** · Architecture · Low | Still computed and informational; no strict-expiry mode. | `engine._evaluate` sets `validated_until`; no consumer enforces it. | Readers may treat the horizon as a guarantee; it is not one. |
 | **L8 — PostToolUse cannot block** | **Irreducible** · Claude Code · hook API | Observation-only; enforcement remains at Stop/SubagentStop. | `adapter._handle_post_tool_use` returns `hookSpecificOutput.additionalContext`; `tests/integration/test_claude_code_hooks.py::test_post_tool_use_bash_pytest_records_test_run_and_additional_context`. | A completed tool call cannot be undone or hidden. |
-| **L9 — Stop/SubagentStop enforcement capped** | **Mitigated** · Claude Code · Medium | Local cap remains 3 consecutive blocks per `(session_id, agent_id, event)`, with an explicit warning listing unsupported claims and a counter reset. Manifest `strictBlockLimit` is not read by the hook binary. | `adapter.DEFAULT_STOP_BLOCK_CAP`, `_bump_stop_count`, `_strict_cap_message`; `tests/integration/test_claude_code_hooks.py::test_stop_strict_cap_allows_stop_with_warning_then_resets`. | After the cap the turn is allowed with a warning; an agent can end with unsupported claims. |
+| **L9 — Stop/SubagentStop enforcement capped** | **Mitigated** · Claude Code · Medium | Local cap defaults to 3 consecutive blocks per `(session_id, agent_id, event)`, configurable with `VERIFICATION_GATE_STRICT_BLOCK_LIMIT` (1..10), with an explicit warning listing unsupported claims and a counter reset. | `adapter.DEFAULT_STOP_BLOCK_CAP`, `_bump_stop_count`, `_strict_cap_message`; `tests/integration/test_claude_code_hooks.py::test_stop_strict_cap_allows_stop_with_warning_then_resets`. | After the cap the turn is allowed with a warning; an agent can end with unsupported claims. |
 | **L10 — Already-displayed text cannot be retracted** | **Irreducible** · Claude Code · hook API | Bound to early detection; no display rewriting. | `adapter._handle_stop` reads `last_assistant_message` after text is produced; no `MessageDisplay` handler. | Text streamed before the Stop check remains visible. |
 | **L11 — Narrow claim detection heuristic** | **Mitigated** · Detection · High | Detector `2.0.0` adds a layered API (`classify_claim`) with structured/deterministic/ambiguous methods, confidence thresholds, and negation/conditional/quote/history handling, while `detect_claims` remains the blockable subset. It is still deterministic pattern matching. | `detectors/claims.py` (`CLAIM_DETECTOR_VERSION = "2.0.0"`, `BLOCK_CONFIDENCE_THRESHOLD`, `DetectionResult`, `classify_claim`, `detect_claims`); `tests/unit/test_detectors.py`; benchmark cases 103–111. | Paraphrases, other languages, pronoun references, sarcasm and claims split across sentences are still missed; no independently measured precision/recall. |
 | **L12 — Hook input parsing depends on documented shapes** | **Mitigated** · Integration · Medium | Size/type checks, strict field extraction and fail-open behavior cover all handled events; payload-shape dependency remains. | `adapter._read_payload` (2 MiB cap), `_field_str`, `_project_root`; `tests/integration/test_claude_code_hooks.py::test_malformed_input_fails_open_with_stderr_only`, `test_oversized_input_fails_open`. | A payload-shape change can silently skip or misrecord an observation. |
@@ -66,11 +66,11 @@ boundaries.
   `SessionStart`, `UserPromptSubmit`, `PostToolBatch`, `PreCompact`,
   `PostCompact`, `Interrupt`, `StopFailure`, `CwdChanged`, `DirectoryAdded`,
   `WorktreeCreate` and `WorktreeRemove` do not create verifiable evidence.
-- The manifest's `mode`, `strictBlockLimit` and `evidenceFreshnessMinutes` are
-  declared but not read by the hook binary; the CLI hook command reads
-  `VERIFICATION_GATE_MODE` if set, otherwise defaults to `advisory`. The manifest
-  values do not reach it. `stateDir` is applied only to the plugin's MCP server,
-  not to hooks.
+- v0.3 removed the manifest `userConfig` block. Enforcement/freshness/cap are set
+  with `VERIFICATION_GATE_MODE`, `VERIFICATION_GATE_STRICT_BLOCK_LIMIT`,
+  `VERIFICATION_GATE_MAX_EVIDENCE_AGE_SECONDS` (or `--mode`); hooks and MCP share
+  `VERIFICATION_GATE_STATE_DIR` from the environment. `[verification] mode` in
+  `verification-gate.toml` is not consumed by hooks.
 - `verification-gate.toml` and `tasks.py` are wired through explicit CLI
   commands (`policy init|check`, `task list|status|evaluate`). MCP `begin_task`
   records a policy fingerprint and requirements, but MCP exposes no
@@ -79,6 +79,19 @@ boundaries.
   `docs/remediation/NEW_BENCHMARK_REPORT.md`, including the working-tree caveat
   and the 111/111 point-in-time result. The 32-case v0.1.0 numbers remain the
   historical baseline.
+
+- v0.3 verified plugin structure and loading with Claude Code CLI 2.1.353 (isolated,
+  unauthenticated): `claude plugin validate . --strict` passes and `plugin details` lists 1
+  skill, 1 agent, 16 hooks, 1 MCP server. No authenticated session was run, so live hook
+  firing and strict blocking remain unverified (see `docs/v0.3/REAL_RUNTIME_TEST_REPORT.md`).
+- v0.3 adds `VERIFICATION_GATE_MAX_EVIDENCE_AGE_SECONDS` as a default freshness override
+  (explicit claim value still wins) and `VERIFICATION_GATE_STRICT_BLOCK_LIMIT` for the
+  consecutive-block cap. Plugin manifest `userConfig` was removed; the environment is the
+  supported configuration path.
+- Key rotation, log segmentation and retention/pruning remain unimplemented; the signed
+  head checkpoint detects suffix truncation but lives beside the log under the same
+  same-user trust boundary. Live registry calls were verified read-only from the dev host;
+  negative TLS/IPv6/live-DNS-rebinding cases were not live-tested.
 
 See `THREAT_MODEL.md` for the threat-by-threat analysis and
 `EVIDENCE_CONTRACT.md` for exact claim semantics.

@@ -166,7 +166,7 @@ The signed assessment is stored with:
                │ hooks (collect / enforce)        │ claims, observations
                ▼                                  ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│                    VerificationEngine (0.2.0)                   │
+│                    VerificationEngine (0.3.0)                   │
 │  strict schema → scope/params → evidence resolution → freshness │
 │  → requirements → engine-computed status → signed assessment    │
 └───────┬───────────────────────┬─────────────────────┬───────────┘
@@ -230,13 +230,17 @@ Inside the session, `/plugin`, `/hooks` and `/mcp` show what loaded.
 
 ### Honest plugin caveats
 
-- The manifest's `mode`, `strictBlockLimit` and `evidenceFreshnessMinutes` are
-  declared but **not wired**; the hook binary passes no mode. The CLI reads
-  `VERIFICATION_GATE_MODE` (default `advisory`), but the plugin does not set it,
-  so use `--mode strict` in the hook command (or export the variable) for
-  enforcement.
-- `stateDir` is applied only to MCP, not hooks. Leave it unset to avoid a split
-  store.
+- v0.3 removed the previous `userConfig` (`mode`, `stateDir`, `strictBlockLimit`,
+  `evidenceFreshnessMinutes`) because hooks could not consume it. Reset enforcement
+  with environment variables inherited by Claude Code (for example in
+  `.claude/settings.json` `env` or the launching shell):
+  `VERIFICATION_GATE_MODE=strict|advisory|disabled`,
+  `VERIFICATION_GATE_STRICT_BLOCK_LIMIT=1..10` (default 3),
+  `VERIFICATION_GATE_MAX_EVIDENCE_AGE_SECONDS=1..604800`, and
+  `VERIFICATION_GATE_STATE_DIR=/path` for hooks + MCP together.
+- Configure those variables before launch so hooks and the MCP server share one
+  state directory. `claude plugin validate . --strict` passes with CLI 2.1.353;
+  authenticated runtime hook behavior has not been validated (no login).
 - The plugin manifest and the default `hooks/hooks.json` can load the same hooks
   twice; do not combine plugin and project-local hook files.
 - Static plugin structure is validated (`scripts/validate_plugin.py`); a live
@@ -323,7 +327,7 @@ also states the working-tree caveat.
 .venv/bin/python benchmarks/runner.py --format text
 ```
 
-**Measured (engine 0.2.0, 111 cases, `NEW_BENCHMARK_REPORT.md`; `Result: PASS`):**
+**Measured (111 cases; engine 0.2.0 baseline report, re-run unchanged on 0.3.0; `Result: PASS`):**
 
 | Metric | Value |
 |---|---|

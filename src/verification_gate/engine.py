@@ -40,6 +40,22 @@ from .validators import (
 )
 from .validators.filesystem import resolve_path
 
+_FRESHNESS_ENV = "VERIFICATION_GATE_MAX_EVIDENCE_AGE_SECONDS"
+
+
+def _default_max_age(claim_type: str) -> int:
+    """Default freshness window: env override (1..604800s) else per-type default."""
+    raw = os.environ.get(_FRESHNESS_ENV)
+    if raw is not None:
+        try:
+            value = int(raw.strip())
+        except ValueError:
+            value = 0
+        if 1 <= value <= 604800:
+            return value
+    return DEFAULT_MAX_EVIDENCE_AGE.get(claim_type, 1800)
+
+
 
 class ClaimInputError(ValueError):
     """Raised when claim parameters are well-formed JSON but invalid for the claim type."""
@@ -210,7 +226,7 @@ class VerificationEngine:
             "requested_assertion": "auto-detected completion claim",
             "scope": {"session_id": session_id} if session_id else {},
             "parameters": params,
-            "max_evidence_age_seconds": DEFAULT_MAX_EVIDENCE_AGE.get(claim_type, 1800),
+            "max_evidence_age_seconds": _default_max_age(claim_type),
             "evidence": evidence,
             "hook_mode": True,
             "store_integrity_errors": store_errors,
@@ -249,7 +265,7 @@ class VerificationEngine:
             "scope": payload.get("scope", {}),
             "parameters": params,
             "max_evidence_age_seconds": payload.get(
-                "max_evidence_age_seconds", DEFAULT_MAX_EVIDENCE_AGE[claim_type]
+                "max_evidence_age_seconds", _default_max_age(claim_type)
             ),
             "evidence": payload.get("evidence", []),
             "hook_mode": False,
@@ -498,7 +514,7 @@ class VerificationEngine:
 
         fresh: list[EvidenceItem] = []
         stale: list[EvidenceItem] = []
-        age_limit = int(claim.get("max_evidence_age_seconds") or DEFAULT_MAX_EVIDENCE_AGE[claim_type])
+        age_limit = int(claim.get("max_evidence_age_seconds") or _default_max_age(claim_type))
         for record in trusted_store:
             try:
                 observed = parse_timestamp(record["observed_at"])

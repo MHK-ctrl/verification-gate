@@ -250,21 +250,23 @@ enforcement happens only when Claude attempts to stop. Lifecycle records are
 
 ### 3.4 Plugin configuration (honest status)
 
-`plugin.json` declares `mode`, `stateDir`, `strictBlockLimit` and
-`evidenceFreshnessMinutes`. In this revision:
+In v0.3 the plugin manifest declares **no** `userConfig`; the previous options could
+not be consumed by the hook binary and caused a validation error when `${user_config.*}`
+remained in `.mcp.json`. Configuration is environment-based and inherited by hooks and
+the MCP server:
 
-- `mode`, `strictBlockLimit` and `evidenceFreshnessMinutes` are **not read** by
-  `bin/verification-gate-hook` or the adapter. The CLI reads
-  `VERIFICATION_GATE_MODE` (default `advisory`) but the plugin does not set it;
-  the block cap is a fixed 3 unless the hook command passes `--mode strict`.
-- `stateDir` is applied only to the plugin's MCP server env
-  (`VERIFICATION_GATE_STATE_DIR=${user_config.stateDir}`), not to hooks. If you set
-  a custom directory, hooks and MCP may read different stores. Leave it unset.
-- The manifest's `hooks` value points at the default `hooks/hooks.json`; loading
-  the plugin and a project-local hook file can run the same event twice.
+- `VERIFICATION_GATE_MODE` (`advisory` default, `strict`, `disabled`), or `--mode` on
+  the hook command.
+- `VERIFICATION_GATE_STRICT_BLOCK_LIMIT` (1..10, default 3) for Stop/SubagentStop and
+  TaskCompleted consecutive-block caps.
+- `VERIFICATION_GATE_MAX_EVIDENCE_AGE_SECONDS` (1..604800) as default freshness when a
+  claim does not set `max_evidence_age_seconds`.
+- `VERIFICATION_GATE_STATE_DIR` shared by hooks and MCP.
 
-To get strict enforcement today, use a project-local hook configuration (below)
-or add `--mode strict` to the plugin hook command.
+`verification-gate.toml` requirements are authoritative for `policy check` and
+`task evaluate --policy`; the TOML `[verification] mode` field is **not** read by hooks.
+`claude plugin validate . --strict` passes with Claude Code 2.1.353; live authenticated
+hook execution was not tested.
 
 ### 3.5 Commands, skill and agent
 

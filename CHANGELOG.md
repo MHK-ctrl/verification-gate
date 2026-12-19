@@ -7,6 +7,38 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Pre-1.0 releases may change schema and API details; schema versions are explicit
 (`schema_version: "1.0"`).
 
+## [0.3.0] — Unreleased, branch `v0.3/claude-code-runtime-validation` (2026-12-19)
+
+Not published, not merged to `main`. Schema `1.0` unchanged.
+
+### Added
+
+- Plugin icon (`.claude-plugin/icon.png`); `claude plugin validate . --strict` passes with
+  Claude Code CLI 2.1.353 and `--plugin-dir` loads 1 skill, 1 agent, 16 hooks, 1 MCP server.
+- `VERIFICATION_GATE_MAX_EVIDENCE_AGE_SECONDS` default-freshness override (claim value wins).
+- `VERIFICATION_GATE_STRICT_BLOCK_LIMIT` (1..10, default 3) for Stop/SubagentStop/TaskCompleted.
+- TLS system-CA fallback for Python builds with an empty default trust store (probe + release).
+- v0.3 validation reports under `docs/v0.3/` including live endpoint checks, performance,
+  policy truth table, storage/security review, and compatibility matrix.
+
+### Changed
+
+- Removed non-functional plugin `userConfig` and `${user_config.stateDir}` MCP env reference;
+  configuration is environment-based and shared by hooks and MCP.
+- Documentation updated for env settings, plugin validation results, and v0.3 reports.
+
+### Fixed
+
+- `http_endpoint_ok` requires `parameters.url`; suffix-truncation head checkpoint; embedded
+  exit-code parsing in PostToolUse (these landed in the 0.2.x line and are retained).
+
+### Known limitations
+
+- No authenticated Claude Code session; live hook firing/strict blocking not demonstrated.
+- Key rotation, log segmentation/retention not implemented.
+- `[verification] mode` in `verification-gate.toml` is not read by hooks.
+- 111-case benchmark remains synthetic.
+
 ## [0.2.0] — Unreleased (2026-12-18)
 
 Not published. `pyproject.toml`, `models.ENGINE_VERSION` and the generated

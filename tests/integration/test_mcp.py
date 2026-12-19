@@ -110,7 +110,7 @@ def project(tmp_path: Path) -> SimpleNamespace:
 def test_mcp_lists_tools_identity_and_contract_descriptions(project: SimpleNamespace) -> None:
     async def check(session: ClientSession, init: Any) -> None:
         assert init.server_info.name == "verification-gate"
-        assert init.server_info.version == "0.2.0"
+        assert init.server_info.version == "0.3.0"
         instructions = init.instructions or ""
         assert "VERIFIED" in instructions and "claim_evidence" in instructions
         assert "stdout" in instructions and "stderr" in instructions
