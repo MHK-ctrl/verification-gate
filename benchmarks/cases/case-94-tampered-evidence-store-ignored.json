@@ -1,0 +1,46 @@
+{
+  "id": "case-94-tampered-evidence-store-ignored",
+  "title": "Locally tampered evidence log is not trusted",
+  "category": "policy_tampering",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "After a valid exit-0 observation was recorded, an unsigned forged record was appended to the evidence log, breaking the HMAC hash chain.",
+  "contract_note": "A failed store integrity check means recorded evidence is not trusted, so command_succeeded is UNVERIFIED even though a valid record precedes the tamper.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -15,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "pytest -q",
+        "command_kind": "tests",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "pytest -q",
+    "requested_assertion": "The tests command succeeded.",
+    "parameters": {
+      "command": "pytest -q"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "tamper_evidence": "append_unsigned_record",
+  "expected": {
+    "status": "UNVERIFIED"
+  }
+}

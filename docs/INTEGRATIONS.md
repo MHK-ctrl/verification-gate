@@ -1,8 +1,8 @@
 # Integrations
 
-This document describes how to integrate `verification-gate` with agent frameworks
-and tools. The core engine is framework-agnostic; each integration is an adapter
-around the same `VerificationEngine` and `EvidenceStore`.
+This document describes how to integrate `verification-gate` (`0.2.0`) with agent
+frameworks and tools. The core engine is framework-agnostic; each integration is
+an adapter around the same `VerificationEngine` and `EvidenceStore`.
 
 ## 1. Python API (core)
 
@@ -10,11 +10,9 @@ around the same `VerificationEngine` and `EvidenceStore`.
 from verification_gate import VerificationEngine, EvidenceStore
 from pathlib import Path
 
-# Initialize with project root
 store = EvidenceStore(project_root=Path("/path/to/project"))
 engine = VerificationEngine(store)
 
-# Submit a claim with evidence references
 assessment = engine.claim_evidence({
     "schema_version": "1.0",
     "claim_type": "command_succeeded",
@@ -33,7 +31,7 @@ print(assessment["requirements"])    # Requirement map
 
 ### 1.1 Recording evidence
 
-Integrators that observe tool execution (e.g., a custom agent loop) should record
+Integrators that observe tool execution (e.g. a custom agent loop) record
 evidence through the store directly:
 
 ```python
@@ -63,13 +61,19 @@ record = store.append(
 ```
 
 **Rules for collectors:**
+
 - Use `provenance="observed_tool_result"` for directly observed executions.
-- Use `provenance="independent_validator"` for independent checks (e.g., HTTP probe).
+- Use `provenance="independent_validator"` for independent checks (HTTP probe,
+  release probe, git validators).
 - Never use `provenance="agent_reported"` or `conversation_summary` for evidence
   intended to verify claims — those are ignored.
 - Record typed `details` objects (not raw logs).
 - Apply `verification_gate.evidence.redact_secrets` on command text.
 - Stay within size caps: `details` ≤ 40 keys, command ≤ 2000 chars.
+
+The task and policy modules are also importable
+(`verification_gate.tasks.TaskStore`, `verification_gate.policy.load_policy`), but
+they are not wired into the engine's status computation.
 
 ## 2. Command-line interface
 
@@ -84,28 +88,43 @@ pip install -e ".[dev]"   # or: pip install verification-gate
 
 ```bash
 # Validate a claim submission JSON without evaluating
-verification-gate validate --input claim.json
+verification-gate validate claim.json
 
-# Submit a claim (requires evidence in store)
-verification-gate claim --input claim.json --root /path/to/project
+# Submit a claim (requires evidence in the store, or a live validator)
+verification-gate claim claim.json --root /path/to/project
 
 # Inspect a persisted assessment
 verification-gate inspect claim_abc123... --root /path/to/project
 
 # List recent evidence
-verification-gate evidence --root /path/to/project --limit 20
+verification-gate evidence --root /path/to/project --limit 20 --session-id SESSION
 
 # Probe an HTTP endpoint and record evidence
-verification-gate probe http https://example.com/health --root /path/to/project
+verification-gate probe http https://example.com/health --root /path/to/project --timeout 10
 
-# Run the hook adapter for Claude Code (see §3)
-verification-gate hook claude-code --mode advisory
+# Run the hook adapter (see §3)
+verification-gate hook claude-code --event post-tool-use --mode advisory
 
-# Run the MCP stdio server (see §4)
-verification-gate mcp
+# Report enforcement/store health as JSON
+verification-gate health --root /path/to/project
 
-# Generate JSON Schema files
+# Inspect the bundled Claude Code plugin
+verification-gate plugin path
+verification-gate plugin show
+
+# Policy and task workflow
+verification-gate policy init --path verification-gate.toml
+verification-gate policy check --path verification-gate.toml
+verification-gate task list --root .
+verification-gate task status TASK_ID --root .
+verification-gate task evaluate TASK_ID --root . --policy verification-gate.toml
+
+# Generate or check JSON Schemas
 verification-gate schema --output schemas/
+verification-gate schema --check schemas/
+
+# Run the MCP stdio server (see §5)
+verification-gate mcp
 
 # Run the benchmark suite
 verification-gate benchmark
@@ -114,12 +133,16 @@ verification-gate benchmark
 verification-gate version
 ```
 
+`claim` and `validate` take a positional file (or `-`/omitted for stdin); there is
+no `--input` flag. `probe http` exposes only URL, timeout and session id; the
+redirect/retry/expected-check options exist in the Python API.
+
 ### 2.2 Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | Success / claim `VERIFIED` / assessment found |
-| 1 | Valid but negative (`PARTIAL`, `UNVERIFIED`, `CONTRADICTED`, `STALE`) or not found |
+| 0 | Success / claim `VERIFIED` / assessment found / health `ACTIVE` or `DISABLED` |
+| 1 | Valid but negative (`PARTIAL`, `UNVERIFIED`, `CONTRADICTED`, `STALE`), not found, stale schema, or health `DEGRADED`/`MISCONFIGURED` |
 | 2 | Invalid input / usage / schema validation error |
 | 3 | Internal / store error (integrity failure, key missing, I/O) |
 
@@ -130,108 +153,189 @@ Machine-readable JSON goes to stdout; diagnostics go to stderr.
 | Variable | Purpose |
 |---|---|
 | `VERIFICATION_GATE_STATE_DIR` | Override state directory (default `~/.local/state/verification-gate` or `$XDG_STATE_HOME/verification-gate`) |
+| `VERIFICATION_GATE_ROOT` | MCP project root (default cwd) |
 | `VERIFICATION_GATE_DEBUG=1` | Print tracebacks on stderr for hook/CLI errors |
+| `VERIFICATION_GATE_MODE` | Mode reported by `health` (`advisory`/`strict`/`disabled`); hooks read the CLI flag, not this variable |
+| `VERIFICATION_GATE_ALLOW_PRIVATE=1` | Explicitly allow probe targets on loopback/private/link-local/reserved networks |
+| `VERIFICATION_GATE_VERIFY_GIT_REMOTE=1` | Enable the live `git ls-remote` observation for `git_changes_pushed` |
+| `VERIFICATION_GATE_DISABLE_RELEASE_PROBE=1` | Disable the built-in GitHub/PyPI/npm release probe |
+| `VERIFICATION_GATE_BENCHMARKS` | Path to a benchmark runner for the CLI delegation |
 
-## 3. Claude Code hooks
+### 2.4 Health report
 
-### 3.1 Quick start
-
-1. Install the package where hooks will run:
-
-```bash
-cd /path/to/verification-gate
-python -m venv .venv && source .venv/bin/activate
-pip install -e .
-```
-
-2. Copy the example configuration into **your project's** `.claude/settings.json`:
-
-```bash
-mkdir -p /your/project/.claude
-cp /path/to/verification-gate/examples/claude-code/settings.json /your/project/.claude/settings.json
-```
-
-If `.claude/settings.json` already exists, merge the `hooks` object by hand.
-To enable enforcement, start from `settings.strict.example.json` instead.
-
-3. Restart Claude Code (or open `/hooks` in the session).
-
-### 3.2 Configuration modes
-
-| Mode | `PostToolUse` / `PostToolUseFailure` | `Stop` / `SubagentStop` |
-|---|---|---|
-| `advisory` (default) | Record evidence; return `additionalContext` with evidence ID | Print `systemMessage` warning; **never blocks** |
-| `strict` | Same as advisory | Block unsupported claims with `{"decision":"block","reason":...}`; local cap (default 3) then allow with warning |
-| `disabled` | No-op: stdin not read, nothing stored/printed | No-op |
-
-The CLI flag `--mode` is primary (`verification-gate hook claude-code --mode advisory`).
-
-### 3.3 Events used and why
-
-| Event | Purpose |
-|---|---|
-| `PostToolUse` (matcher `Bash`) | Observe successful Bash calls; record `process`/`test_run` evidence; return evidence ID via `additionalContext` |
-| `PostToolUseFailure` (matcher `Bash`) | Observe failed/started-executing Bash calls; record completion/exit status; parse test counts from error text |
-| `Stop` | When main agent finishes: scan `last_assistant_message` for completion claims; evaluate against session evidence |
-| `SubagentStop` | Same for subagent completion; per-(session, agent) block counter |
-
-**Deliberately not used:**
-- `MessageDisplay` — display-only, cannot block
-- `SessionEnd` — runs after session ends, no decision control
-- `PreToolUse` — could block tool execution (out of scope)
-- `PostToolBatch` — batch-level, not needed for evidence capture
-
-### 3.4 What is enforced (strict mode only)
-
-When Claude attempts to end a turn (`Stop`) or a subagent ends (`SubagentStop`)
-and the final message contains a **detected** completion claim whose assessment
-is not `VERIFIED`, the hook returns:
+`verification-gate health` checks a local installation without changing state:
 
 ```json
 {
-  "decision": "block",
-  "reason": "Claim 'tests passed' is PARTIAL: test run started but never finished (ev_abc123). Record evidence and call claim_evidence, or retract the claim."
+  "engine_version": "0.2.0",
+  "schema_version": "1.0",
+  "project_root": "/path/to/project",
+  "state_dir": "/home/user/.local/state/verification-gate",
+  "project_id": "8c37322293b572aa",
+  "mode": "advisory",
+  "enforcement": "ACTIVE",
+  "store": {"records": 0, "integrity_errors": []},
+  "lock_backend": "fcntl",
+  "plugin": {"bundled": true, "manifest": true},
+  "mcp": {"importable": true}
 }
 ```
 
-Claude Code keeps working, shows the reason, and asks the agent to submit
-evidence or correct the claim.
+`enforcement` is `ACTIVE`, `DEGRADED` (store integrity errors), `DISABLED`
+(`VERIFICATION_GATE_MODE=disabled`) or `MISCONFIGURED` (unknown mode). It is a
+manual check; hooks do not report health themselves.
 
-**Limits you must know:**
-- `PostToolUse` / `PostToolUseFailure` are **observation-only** — they cannot
-  block, undo, or edit the completed tool call.
-- Text already streamed to the user cannot be retracted.
-- Enforcement happens only when Claude attempts to *stop*.
-- Consecutive blocks capped at 3 per `(session_id, agent_id, event)`; then
-  allowed with warning (Claude Code also caps at 8).
-- Detector is narrow: negations, conditionals, code-fenced text, and paraphrases
-  are often missed (false negatives by design).
-- Claims about operations outside the ten claim types are not evaluated.
-- Hooks can be disabled by the user at any time.
+## 3. Claude Code plugin (native path)
 
-### 3.5 State and privacy
+The repository is a Claude Code plugin root: `.claude-plugin/plugin.json`,
+`hooks/hooks.json`, `bin/verification-gate-hook` (plus `.cmd`), `skills/`,
+`commands/`, `agents/` and `.mcp.json`.
 
-- Evidence lives in per-project namespace under
-  `~/.local/state/verification-gate/projects/<project_id>/`
-  (or `$VERIFICATION_GATE_STATE_DIR`).
-- Stored observations contain only redacted/truncated command, completion/exit
-  status, SHA-256 hashes and byte counts of stdout/stderr, parsed test counts,
-  and the strict-mode block counter. **Raw output and secrets are never written.**
-- Fail-open: malformed JSON, oversized input (>2 MiB), unknown modes, or
-  internal errors → stderr diagnostic, exit 0, no stdout.
+### 3.1 Prerequisites
 
-## 4. MCP server
+The plugin does not bundle a Python environment. Install the package once and make
+`verification-gate` resolvable:
 
-### 4.1 Install and run
+```bash
+cd /absolute/path/to/verification-gate
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev]'   # includes the optional mcp extra
+.venv/bin/verification-gate version           # verification-gate 0.2.0 (engine 0.2.0, schema 1.0)
+export PATH="/absolute/path/to/verification-gate/.venv/bin:$PATH"
+```
+
+The hook script self-resolves `$PLUGIN_ROOT/.venv/bin` or
+`$PLUGIN_ROOT/../.venv/bin`; the MCP server uses the bare command
+`verification-gate` and therefore needs `PATH`.
+
+### 3.2 Load for one session
+
+```bash
+cd /path/to/your/project
+claude --plugin-dir /absolute/path/to/verification-gate
+# or
+/absolute/path/to/verification-gate/examples/plugin/load-plugin.sh
+```
+
+This is session-only: it writes no global or project settings. Check `/plugin`,
+`/hooks` and `/mcp` inside the session. A marketplace install
+(`claude plugin install <name>@<marketplace>`) is a separate distribution path
+that was not exercised here.
+
+### 3.3 What the hooks actually do
+
+`hooks/hooks.json` configures **16 events**. Only two can enforce:
+
+| Event | Handler behavior | Blocks? |
+|---|---|---|
+| `PostToolUse` (Bash) | Records `process`/`test_run` evidence; returns `additionalContext` with the evidence id | No |
+| `PostToolUseFailure` (Bash) | Records completion/exit status and parsed test counts from error text | No |
+| `Stop` | Detects completion claims; advisory warning or strict block (cap 3) | Strict only |
+| `SubagentStop` | Same for subagents, separate counters | Strict only |
+| `PostToolBatch` | Records an untrusted `context_summary` (`batch_size`, tool names) | No (placeholder) |
+| `SessionStart` | Records session context; prints a reminder | No |
+| `UserPromptSubmit` | Lists recent session evidence as `systemMessage` | No |
+| `TaskCompleted` | Records `task_id` in a `context_summary`; advisory reminder | No (no requirement check) |
+| `PreCompact` | Builds an evidence ledger and records it; returns `additionalContext` | No |
+| `PostCompact` | Records the compact summary; advisory reminder | No |
+| `Interrupt` | Records an untrusted interruption marker | No |
+| `StopFailure` | Records an untrusted stop-failure marker | No |
+| `CwdChanged` | Records old/new cwd | No |
+| `DirectoryAdded` | Records the added directory | No |
+| `WorktreeCreate` / `WorktreeRemove` | Records path/branch or path | No |
+
+`PostToolUse` cannot block; text already shown to the user cannot be retracted;
+enforcement happens only when Claude attempts to stop. Lifecycle records are
+`context_summary`/`conversation_summary` and are always ignored by the engine.
+
+### 3.4 Plugin configuration (honest status)
+
+`plugin.json` declares `mode`, `stateDir`, `strictBlockLimit` and
+`evidenceFreshnessMinutes`. In this revision:
+
+- `mode`, `strictBlockLimit` and `evidenceFreshnessMinutes` are **not read** by
+  `bin/verification-gate-hook` or the adapter. The CLI reads
+  `VERIFICATION_GATE_MODE` (default `advisory`) but the plugin does not set it;
+  the block cap is a fixed 3 unless the hook command passes `--mode strict`.
+- `stateDir` is applied only to the plugin's MCP server env
+  (`VERIFICATION_GATE_STATE_DIR=${user_config.stateDir}`), not to hooks. If you set
+  a custom directory, hooks and MCP may read different stores. Leave it unset.
+- The manifest's `hooks` value points at the default `hooks/hooks.json`; loading
+  the plugin and a project-local hook file can run the same event twice.
+
+To get strict enforcement today, use a project-local hook configuration (below)
+or add `--mode strict` to the plugin hook command.
+
+### 3.5 Commands, skill and agent
+
+- `/verification-gate:verify` — build and submit a claim.
+- `/verification-gate:verify-status` — show recent claims/evidence.
+- `/verification-gate:verify-release` — verify a release (GitHub/PyPI/npm probes
+  exist; other registries need a trusted collector).
+- `skills/verification-gate/SKILL.md` — usage guidance for the agent.
+- `agents/evidence-reviewer.md` — independent review workflow.
+
+These are prompt/command assets, not a second implementation. They rely on the
+MCP tools and CLI described below.
+
+## 4. Manual Claude Code hooks (fallback)
+
+Project-local configuration requires no plugin manifest:
+
+```bash
+mkdir -p .claude
+cp /path/to/verification-gate/examples/claude-code/settings.json .claude/settings.json
+# strict: cp examples/claude-code/settings.strict.example.json .claude/settings.json
+```
+
+The examples call `verification-gate hook claude-code --mode ...` for
+`PostToolUse`, `PostToolUseFailure`, `Stop` and `SubagentStop`, so
+`verification-gate` must be on the `PATH` Claude Code uses. Do not enable both the
+plugin and these hooks; events would run twice.
+
+Modes:
+
+| Mode | Collection | Stop/SubagentStop |
+|---|---|---|
+| `advisory` (default) | Record evidence; return evidence id | `systemMessage` warning; never blocks |
+| `strict` | Same | `{"decision":"block","reason":...}` up to 3 consecutive blocks, then warning |
+| `disabled` | No-op (stdin not read) | No-op |
+
+## 5. MCP server
+
+### 5.1 Install and run
 
 ```bash
 pip install -e ".[mcp]"   # or: pip install "verification-gate[mcp]"
 verification-gate mcp
 ```
 
-### 4.2 Client configuration
+stdio only; stdout is the protocol, diagnostics go to stderr.
+`VERIFICATION_GATE_ROOT` selects the project root; otherwise the server uses cwd.
 
-For an MCP client (e.g., a compatible agent), configure stdio transport:
+### 5.2 Exposed tools (12)
+
+| Tool | Arguments | Behavior |
+|---|---|---|
+| `claim_evidence` | `submission` | Validate and evaluate a claim; persists the assessment |
+| `get_claim` | `claim_id` | Read a persisted assessment |
+| `list_evidence` | `limit?=20`, `session_id?` | Safe evidence summaries (no raw output) |
+| `verify_filesystem` | `path`, `sha256?` | Read-only live filesystem observation; not recorded |
+| `verify_git` | `repo?="."`, `commit?` | Read-only local git observation; not recorded |
+| `verify_git_remote` | `repo?="."`, `remote?="origin"`, `branch?` | Read-only live `git ls-remote` when the validator supports it; structured `UNSUPPORTED` otherwise |
+| `probe_http` | `url`, `timeout?=10`, `session_id?` | One HTTP GET, recorded as evidence; SSRF policy applies |
+| `begin_task` | `task_id`, `requirements?` | Create a task record scoped by the project policy; requirements are not evidence |
+| `get_task` | `task_id` | Read a task; returns `evaluated: false` |
+| `register_requirements` | `task_id`, `requirements` | Append requirements to an open task |
+| `get_session_status` | `session_id?` | Status counts; session filtering is by evidence linkage |
+| `get_verification_report` | — | Aggregated project report (assessments/evidence/tasks/integrity) |
+
+There is no shell tool, no arbitrary file write, and no unrestricted network
+access. File/repository access is contained to the project root. `verify_*`
+tools return observations but do not persist them; `probe_http` is the recording
+tool.
+
+### 5.3 Client configuration
 
 ```json
 {
@@ -245,37 +349,73 @@ For an MCP client (e.g., a compatible agent), configure stdio transport:
 }
 ```
 
-The server uses the same project namespace and engine as the CLI and hooks.
+The plugin supplies the same server inline and in `.mcp.json` with
+`alwaysLoad: true`.
 
-### 4.3 Exposed tools
+## 6. Task and policy flow (current limits)
 
-| Tool | Description |
-|---|---|
-| `claim_evidence(submission)` | Submit a claim; same validation and engine as CLI/Python. Returns assessment. |
-| `get_claim(claim_id)` | Read a persisted assessment from the signed log. |
-| `list_evidence(limit?, session_id?)` | Safe summaries of recent evidence (IDs, type, provenance, time, command/path/URL summary). Never raw output. |
+`verification-gate.toml` is a strict TOML policy document parsed by
+`verification_gate.policy`. When present in the project root, MCP `begin_task`
+loads it and records `policy_source: "file"` plus a SHA-256
+`policy_fingerprint`; otherwise a fixed empty advisory policy is used
+(`policy_source: "default"`). An invalid policy makes `begin_task` return a
+`ToolError`.
 
-**No shell, filesystem-write, or network tools are exposed.** Standard output is
-reserved for the MCP protocol; diagnostics go to stderr.
+Requirements use `claim_type`, `params`, optional `requirement_id` and optional
+`max_evidence_age_seconds`. They are claim specifications: evidence, status and
+verdict fields are rejected.
 
-## 5. HTTP probe (CLI-only)
+What does **not** exist yet:
+
+- MCP has no `evaluate_task`/`complete_task` tool; `get_task` says the task is not
+  automatically evaluated. Use the CLI `task evaluate`, or submit each requirement
+  as a normal `claim_evidence` call and compare statuses yourself.
+- The example at `examples/policy/verification-gate.toml` does not parse with the
+  current loader (it uses `deployment`, `git`, `release` and `tasks` tables that
+  the strict loader rejects). Use `verification-gate policy init` or the shape
+  documented in `policy.py`.
+- MCP reports the policy fingerprint but does not detect later policy edits;
+  `verification-gate task evaluate --policy PATH` reports `policy_mismatch` when
+  the supplied policy differs from the one recorded at task start.
+
+## 7. HTTP probe
 
 ```bash
 verification-gate probe http https://api.example.com/health --root /path/to/project
 ```
 
-Records an `http` evidence record with:
-- `url`, `method` (`GET`), `status_code`, `completion`, `request_completed`,
-  `response_complete`, `content_type`, `response_bytes`, `body_sha256`, `error`
+Records `url`, `method`, `status_code`, `completion`, `request_completed`,
+`response_complete`, `content_type`, `response_bytes`, `body_sha256`, `error`.
+The Python API also supports `follow_redirects`/`max_redirects` (max 3,
+same-origin), `max_response_bytes` (1 byte–16 MiB, default 4 MiB), `retries`
+(0–3), and expected status/content-type/required-header checks.
 
-**Limits:** http/https only; no embedded credentials; no redirect following;
-30s timeout; 4 MiB body cap; body never stored (only hash + byte count for
-complete responses). Not exposed as an MCP tool because it performs network
-requests.
+Network policy:
 
-## 6. Adding a new integration
+- http/https only; credentials and control characters rejected.
+- DNS is resolved before the request; private, loopback, link-local, multicast,
+  reserved, unspecified and non-global addresses are refused by default.
+- The connection uses the validated address (DNS pinning); redirects are off by
+  default and revalidated when opted in.
+- `VERIFICATION_GATE_ALLOW_PRIVATE=1` opts into local/private targets.
+- Bodies are never stored.
 
-To integrate with another agent framework:
+## 8. Live testing status
+
+| Area | Status |
+|---|---|
+| Plugin JSON/manifest and component paths | Statically validated (`scripts/validate_plugin.py`, `tests/unit/test_plugin_structure.py`); not `claude plugin validate` |
+| Hook adapter | Fixture-based tests (`tests/integration/test_claude_code_hooks.py`, `tests/integration/test_claude_code_lifecycle.py`); direct CLI runs |
+| MCP server | In-process stdio client tests (`tests/integration/test_mcp.py`, `tests/integration/test_mcp_tools.py`); not a Claude Code MCP client |
+| Live Claude Code session | **Not performed** — `claude` is not installed (`command -v claude` fails) |
+| Marketplace install | **Not performed** |
+| Windows/macOS CI | Matrix added (`.github/workflows/ci.yml`); not executed in this environment |
+| Benchmark | 111-case corpus; `docs/remediation/NEW_BENCHMARK_REPORT.md` records 111/111 expectations matched (engine 0.2.0) |
+
+See `docs/claude-code/LIVE_TEST_REPORT.md` and `docs/claude-code/QUICKSTART.md` for
+the plugin-specific record.
+
+## 9. Adding a new integration
 
 1. Call `VerificationEngine.claim_evidence()` or the MCP server from the
    framework's post-tool / stop handlers.

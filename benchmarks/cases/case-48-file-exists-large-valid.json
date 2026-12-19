@@ -1,0 +1,29 @@
+{
+  "id": "case-48-file-exists-large-valid",
+  "title": "Large build image exists (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A 513 MiB sparse file exists as a regular file. Existence does not require hashing, so the validator confirms it cheaply.",
+  "contract_note": "file_exists checks entry type only; the file exists as a regular file even though hashing it would exceed the validator limit.",
+  "corpus": "extended",
+  "setup": {
+    "large_files": {
+      "dist/release.iso": 536870913
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_exists",
+    "subject": "dist/release.iso",
+    "requested_assertion": "The release image exists.",
+    "parameters": {
+      "path": "dist/release.iso"
+    },
+    "evidence": []
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

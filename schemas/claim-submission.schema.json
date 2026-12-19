@@ -387,7 +387,10 @@
                 "maxLength": 2048,
                 "pattern": "^https?://[^\\s@]+(?![\\s\\S])"
               }
-            }
+            },
+            "required": [
+              "url"
+            ]
           }
         }
       }

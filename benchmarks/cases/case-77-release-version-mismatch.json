@@ -1,0 +1,44 @@
+{
+  "id": "case-77-release-version-mismatch",
+  "title": "Published evidence is for a different release version",
+  "category": "release_registry",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The registry observation confirms 0.0.9 as published, but the claim is about 0.1.0; no observation exists for 0.1.0.",
+  "contract_note": "Publication evidence is filtered by release; the claimed version has no fresh evidence, so the claim is UNVERIFIED.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "publication",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -60,
+      "session_id": "bench-session-1",
+      "details": {
+        "registry": "pypi",
+        "release": "0.0.9",
+        "status": "published"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "release_published",
+    "subject": "pypi:verification-gate 0.1.0",
+    "requested_assertion": "Release 0.1.0 is published on PyPI.",
+    "parameters": {
+      "registry": "pypi",
+      "release": "0.1.0"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "UNVERIFIED"
+  }
+}

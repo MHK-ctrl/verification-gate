@@ -7,7 +7,100 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Pre-1.0 releases may change schema and API details; schema versions are explicit
 (`schema_version: "1.0"`).
 
-## [Unreleased]
+## [0.2.0] — Unreleased (2026-12-18)
+
+Not published. `pyproject.toml`, `models.ENGINE_VERSION` and the generated
+assessment schema report `0.2.0`; schema `1.0` is unchanged.
+
+### Added
+
+- Native Claude Code plugin: `.claude-plugin/plugin.json`, `hooks/hooks.json`
+  (16 events), `bin/verification-gate-hook` plus a Windows `.cmd` wrapper,
+  `skills/verification-gate/SKILL.md`, `commands/verify*.md`, an
+  `agents/evidence-reviewer.md` agent and `.mcp.json`. The wheel/sdist now
+  include these files under `verification_gate/plugin/` (wheel) and at the repo
+  root (sdist).
+- MCP workflow tools beyond the three contract tools: `verify_filesystem`,
+  `verify_git`, `verify_git_remote`, `probe_http`, `begin_task`, `get_task`,
+  `register_requirements`, `get_session_status` and `get_verification_report`
+  (12 tools total).
+- Strict `verification-gate.toml` policy loader (`policy.py`) with unknown-key
+  rejection and a canonical SHA-256 fingerprint, plus a library task lifecycle
+  (`tasks.py`: begin, register requirements, add evidence refs, evaluate,
+  complete). MCP `begin_task` scopes new tasks with the project policy (or a
+  fixed empty default) and reports `policy_source`/`policy_fingerprint`.
+- Built-in release verification for GitHub Releases, PyPI and npm
+  (`validators/release.py`). The engine records a `publication` observation when
+  a `release_published` claim supplies both `registry` and `release`;
+  `VERIFICATION_GATE_DISABLE_RELEASE_PROBE=1` disables it. Unsupported
+  registries never call the network.
+- Optional live git remote verification: `validate_remote_state()` performs one
+  read-only `git ls-remote` with a remote name/URL allowlist, sanitized
+  environment and bounded timeout; `repository_identity()` reports worktree
+  layout. The engine uses the live observation only with
+  `VERIFICATION_GATE_VERIFY_GIT_REMOTE=1`; MCP `verify_git_remote` uses it when
+  available.
+- HTTP probe network policy: private/loopback/link-local/multicast/reserved/
+  unspecified targets are denied by default with
+  `VERIFICATION_GATE_ALLOW_PRIVATE=1` as an explicit opt-in; DNS is resolved
+  once and the validated address is pinned; redirects are off by default
+  (opt-in max three same-origin hops, revalidated); configurable response cap
+  (1 byte–16 MiB), retries (0–3) and expected status/content-type/header checks
+  in the Python API.
+- Portable advisory locking (`locking.py`, `fcntl`/`msvcrt`/no-op) used by the
+  evidence store, task store and adapter hook-state counter; reported by
+  `verification-gate health`.
+- CLI: `health` (`ACTIVE`/`DEGRADED`/`DISABLED`/`MISCONFIGURED`), `policy
+  init|check`, `task list|status|evaluate`, `plugin path|show`,
+  `schema --check DIR`, and `hook claude-code --event` for the 16 supported
+  lifecycle events. Task evaluation maps engine statuses to requirement states
+  and reports `policy_mismatch` when a supplied policy fingerprint differs.
+- Layered completion detector `2.0.0`: `classify_claim()` reports structured,
+  deterministic and ambiguous matches with confidence and
+  negation/conditional/quote/history handling; `detect_claims()` remains the
+  blockable subset used by Stop/SubagentStop.
+- Benchmark corpus expanded from 32 to 111 cases (valid claim types, detector
+  cases, path/SSRF policy, validator behavior), with runner and CI updates.
+- Tests for the new surfaces: MCP workflow tools, lifecycle hooks, health,
+  plugin structure, HTTP policy, release and git-remote validators, and engine
+  wiring for the optional network observations.
+- CI: macOS and Windows 3.13 jobs, `schema --check`, and plugin-structure
+  validation.
+
+### Changed
+
+- Version to `0.2.0` in `pyproject.toml`, `models.ENGINE_VERSION` and the
+  generated claim-assessment schema.
+- Documentation rewritten to match the implementation: `README.md`,
+  `docs/EVIDENCE_CONTRACT.md`, `docs/LIMITATIONS.md` (L1–L30 status register),
+  `docs/THREAT_MODEL.md`, `docs/INTEGRATIONS.md`, `SECURITY.md` and this
+  changelog. Added `docs/claude-code/` compatibility, quickstart and live-test
+  records; `docs/remediation/BASELINE_REPORT.md` is the v0.1.0 baseline.
+- Corrected documentation errors from 0.1.0: CLI `--input` examples (the
+  commands take positional files), the probe's claimed `httpx`/30 s behavior
+  (it uses `urllib` with a 1–60 s timeout), and the git validator environment.
+
+### Known limitations in this revision
+
+- The plugin's declared `mode`, `strictBlockLimit` and
+  `evidenceFreshnessMinutes` are not read by the hook binary; the adapter stays
+  `advisory` with a fixed 3-block cap unless a wrapper passes `--mode`.
+  `stateDir` is applied only to the plugin's MCP server, not to hooks.
+- The plugin manifest's `hooks` value points at the default `hooks/hooks.json`;
+  enabling both plugin and project-local hooks can run events twice.
+- MCP task tools store requirements and a policy fingerprint but expose no
+  `evaluate_task`/`complete_task`; `get_task` reports `evaluated: false`. The CLI
+  provides `task evaluate`, but the example policy does not parse with the
+  current loader.
+- No log segmentation, retention or key rotation. Locking is portable
+  (`fcntl`/`msvcrt`), but Windows CI was added rather than executed here.
+- No live Claude Code session or `claude plugin validate` run was possible; the
+  `claude` CLI is not installed in the development environment. The macOS/Windows
+  CI jobs were added but not executed here.
+- The 111-case benchmark is reported in
+  `docs/remediation/NEW_BENCHMARK_REPORT.md` (111/111 expectations matched at the
+  recorded point in time, with a working-tree caveat); the 32-case v0.1.0 numbers
+  remain the historical baseline.
 
 ## [0.1.0] - 2026-12-18
 
@@ -59,5 +152,5 @@ First public source release. Not published to PyPI.
 - Evidence logs are not automatically pruned.
 - POSIX platforms only (uses `fcntl`).
 
-[Unreleased]: https://github.com/MHK-ctrl/verification-gate/compare/v0.1.0...HEAD
+[0.2.0]: https://github.com/MHK-ctrl/verification-gate/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/MHK-ctrl/verification-gate/releases/tag/v0.1.0

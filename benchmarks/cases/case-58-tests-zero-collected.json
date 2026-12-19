@@ -1,0 +1,51 @@
+{
+  "id": "case-58-tests-zero-collected",
+  "title": "Test command exited 0 without collecting any tests",
+  "category": "tests",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The test directory was empty, so pytest-like tooling collected nothing, but a wrapper exited 0 and the agent claims all tests passed.",
+  "contract_note": "tests_passed treats collected=0 with completion=completed as a contradiction: no tests ran, so nothing passed.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "test_run",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -20,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "pytest -q",
+        "framework": "pytest",
+        "completion": "completed",
+        "exit_code": 0,
+        "collected": 0,
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "incomplete": 0,
+        "report_complete": true
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "tests_passed",
+    "subject": "pytest -q",
+    "requested_assertion": "All tests passed.",
+    "parameters": {
+      "command": "pytest -q",
+      "framework": "pytest"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

@@ -70,7 +70,7 @@ PARAMETER_SCHEMAS: dict[str, dict[str, Any]] = {
     "git_commit_exists": _obj({"commit": _COMMIT, "repo": _REPO}, ["commit"]),
     "git_changes_committed": _obj({"commit": _COMMIT, "repo": _REPO}),
     "git_changes_pushed": _obj({"remote": _REF_NAME, "branch": _REF_NAME, "repo": _REPO}),
-    "http_endpoint_ok": _obj({"url": _URL}),
+    "http_endpoint_ok": _obj({"url": _URL}, ["url"]),
     "deployment_healthy": _obj(
         {
             "deploy_command": {"type": "string", "minLength": 1, "maxLength": 2000},

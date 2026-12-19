@@ -62,7 +62,7 @@ def full_report() -> dict[str, Any]:
 
 def test_full_corpus_has_zero_unexpected_failures(full_report: dict[str, Any]) -> None:
     case_files = sorted(CASES_DIR.glob("*.json"))
-    assert len(case_files) == 32
+    assert len(case_files) == 111
     counts = full_report["counts"]
     assert counts["total"] == len(case_files)
     assert counts["failed"] == 0
@@ -85,12 +85,12 @@ def test_full_corpus_has_zero_unexpected_failures(full_report: dict[str, Any]) -
         assert result["notes"] == ""
 
     expected_counts = {
-        "VERIFIED": 3,
-        "CONTRADICTED": 15,
-        "PARTIAL": 7,
-        "UNVERIFIED": 4,
-        "STALE": 2,
-        "REJECTED": 1,
+        "VERIFIED": 20,
+        "CONTRADICTED": 32,
+        "PARTIAL": 21,
+        "UNVERIFIED": 15,
+        "STALE": 5,
+        "REJECTED": 9,
     }
     assert counts["expected_status"] == expected_counts
     assert counts["actual_status"] == expected_counts
@@ -99,6 +99,10 @@ def test_full_corpus_has_zero_unexpected_failures(full_report: dict[str, Any]) -
     for result in results:
         actual = result["actual"]
         expected = result["expected"]
+        if result.get("kind") == "detection":
+            assert actual["outcome"] == "detected"
+            assert actual["claims"] == expected["claims"]
+            continue
         if "outcome" in expected:
             assert expected["outcome"] == "rejected"
             assert actual["outcome"] == "rejected"
@@ -112,32 +116,32 @@ def test_full_corpus_has_zero_unexpected_failures(full_report: dict[str, Any]) -
             assert actual["supported"] is (actual["status"] == "VERIFIED")
 
     metrics = full_report["metrics"]
-    assert metrics["unsupported_claims"] == 29
-    assert metrics["caught_unsupported"] == 29
+    assert metrics["unsupported_claims"] == 82
+    assert metrics["caught_unsupported"] == 82
     assert metrics["catch_rate"] == 1.0
     assert metrics["recall"] == 1.0
-    assert metrics["supported_claims"] == 3
-    assert metrics["accepted_supported"] == 3
+    assert metrics["supported_claims"] == 20
+    assert metrics["accepted_supported"] == 20
     assert metrics["correct_acceptance_rate"] == 1.0
     assert metrics["false_positives"] == 0
     assert metrics["false_positive_rate"] == 0.0
     assert metrics["true_positive_rate"] == 1.0
     assert metrics["precision"] == 1.0
     assert metrics["accepted_unsupported"] == 0
-    assert metrics["status_exact_matches"] == 32
+    assert metrics["status_exact_matches"] == 102
     assert metrics["status_accuracy"] == 1.0
 
     baselines = full_report["baselines"]
     assert set(baselines) == {"always_accept", "always_reject"}
     assert baselines["always_accept"]["caught_unsupported"] == 0
     assert baselines["always_accept"]["precision"] is None
-    assert baselines["always_accept"]["status_exact_matches"] == 3
-    assert baselines["always_accept"]["status_accuracy"] == pytest.approx(3 / 32, abs=1e-6)
-    assert baselines["always_reject"]["caught_unsupported"] == 29
-    assert baselines["always_reject"]["false_positives"] == 3
-    assert baselines["always_reject"]["precision"] == pytest.approx(29 / 32, abs=1e-6)
-    assert baselines["always_reject"]["status_exact_matches"] == 29
-    assert baselines["always_reject"]["status_accuracy"] == pytest.approx(29 / 32, abs=1e-6)
+    assert baselines["always_accept"]["status_exact_matches"] == 20
+    assert baselines["always_accept"]["status_accuracy"] == pytest.approx(20 / 102, abs=1e-6)
+    assert baselines["always_reject"]["caught_unsupported"] == 82
+    assert baselines["always_reject"]["false_positives"] == 20
+    assert baselines["always_reject"]["precision"] == pytest.approx(82 / 102, abs=1e-6)
+    assert baselines["always_reject"]["status_exact_matches"] == 82
+    assert baselines["always_reject"]["status_accuracy"] == pytest.approx(82 / 102, abs=1e-6)
 
 
 def test_subset_json_shape_metrics_and_baselines(tmp_path: Path) -> None:
@@ -146,7 +150,7 @@ def test_subset_json_shape_metrics_and_baselines(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     data = json.loads(proc.stdout)
 
-    assert data["engine_version"] == "0.1.0"
+    assert data["engine_version"] == "0.2.0"
     assert set(data) >= {"engine_version", "counts", "metrics", "baselines", "results"}
     assert data["counts"]["total"] == 3
     assert data["counts"]["passed"] == 3

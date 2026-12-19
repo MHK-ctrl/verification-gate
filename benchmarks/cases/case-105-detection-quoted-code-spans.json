@@ -1,0 +1,15 @@
+{
+  "id": "case-105-detection-quoted-code-spans",
+  "title": "Quoted inline code must not be detected as a completion claim",
+  "category": "detection_false_positive",
+  "kind": "detection",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "Inline code spans quote old output; the detector strips code spans before matching.",
+  "contract_note": "The Stop-hook claim detector must not report a completion claim for this prose.",
+  "corpus": "extended",
+  "prose": "The old log said `all tests passed` and `deployment completed successfully`.",
+  "expected": {
+    "claims": []
+  }
+}

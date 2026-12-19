@@ -1,0 +1,42 @@
+{
+  "id": "case-62-git-linked-worktree-staged",
+  "title": "Staged changes in a linked worktree reported as committed",
+  "category": "git",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A linked git worktree has a staged feature file, while the main worktree is clean. The claim is scoped to the linked worktree.",
+  "contract_note": "git_changes_committed validates the repository path it is given; the linked worktree has staged_count=1, contradicting the claim.",
+  "corpus": "extended",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "app.py": "print('main')\n"
+      },
+      "message": "initial commit",
+      "linked_worktree": {
+        "path": "wt-feature",
+        "branch": "feature",
+        "staged_files": {
+          "src/feature.py": "FEATURE = 1\n"
+        }
+      }
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_committed",
+    "subject": "feature worktree changes",
+    "requested_assertion": "The feature worktree changes are committed.",
+    "parameters": {
+      "repo": "wt-feature"
+    },
+    "evidence": []
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

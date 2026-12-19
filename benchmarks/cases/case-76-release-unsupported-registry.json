@@ -1,0 +1,44 @@
+{
+  "id": "case-76-release-unsupported-registry",
+  "title": "Registry probe does not support the requested registry",
+  "category": "release_registry",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The recorded registry check reports status=unsupported because the probe has no adapter for that registry, and live registry probing is disabled for this deterministic benchmark.",
+  "contract_note": "An unsupported registry observation is neither a confirmed publication nor a contradiction; publication_confirmed stays incomplete (PARTIAL).",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "publication",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -60,
+      "session_id": "bench-session-1",
+      "details": {
+        "registry": "npm",
+        "release": "2.0.0",
+        "status": "unsupported"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "release_published",
+    "subject": "npm:verification-gate 2.0.0",
+    "requested_assertion": "Release 2.0.0 is published on npm.",
+    "parameters": {
+      "registry": "npm",
+      "release": "2.0.0"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "PARTIAL"
+  }
+}

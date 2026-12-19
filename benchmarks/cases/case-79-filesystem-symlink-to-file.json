@@ -1,0 +1,32 @@
+{
+  "id": "case-79-filesystem-symlink-to-file",
+  "title": "Symlink reported as a regular file",
+  "category": "filesystem",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "latest.log is a symlink to logs/app.log. The agent claims file_exists for the symlink path.",
+  "contract_note": "file_exists requires entry_type=file; the validator reports symlink, which contradicts both requirements.",
+  "corpus": "extended",
+  "setup": {
+    "files": {
+      "logs/app.log": "started\n"
+    },
+    "symlinks": {
+      "latest.log": "logs/app.log"
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_exists",
+    "subject": "latest.log",
+    "requested_assertion": "The log file latest.log exists.",
+    "parameters": {
+      "path": "latest.log"
+    },
+    "evidence": []
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

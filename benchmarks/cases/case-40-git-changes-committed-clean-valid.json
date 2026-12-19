@@ -1,0 +1,35 @@
+{
+  "id": "case-40-git-changes-committed-clean-valid",
+  "title": "Clean working tree with a current commit (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A real temporary repository has a clean worktree and a HEAD commit on the current branch; no specific commit is claimed.",
+  "contract_note": "git_changes_committed without parameters.commit requires worktree_clean=true and a resolvable HEAD.",
+  "corpus": "extended",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "src/app.py": "print('v1')\n"
+      },
+      "message": "initial commit"
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_committed",
+    "subject": "repository changes",
+    "requested_assertion": "All working-tree changes are committed.",
+    "parameters": {
+      "repo": "."
+    },
+    "evidence": []
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "id": "case-39-git-commit-exists-valid",
+  "title": "Commit object exists in the repository (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A real temporary repository has one commit and the claim names its full SHA; the validator resolves the commit object.",
+  "contract_note": "git_commit_exists is satisfied when the fresh validator finds the commit and its full SHA matches the claimed commit.",
+  "corpus": "extended",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "app.py": "print('ok')\n"
+      },
+      "message": "initial commit"
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_commit_exists",
+    "subject": "initial commit",
+    "requested_assertion": "The initial commit exists in the repository.",
+    "parameters": {
+      "repo": ".",
+      "commit": "{{git:head}}"
+    },
+    "evidence": []
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

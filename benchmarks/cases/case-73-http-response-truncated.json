@@ -1,0 +1,47 @@
+{
+  "id": "case-73-http-response-truncated",
+  "title": "HTTP 200 response body was truncated",
+  "category": "http",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The request completed with 200, but the connection closed mid-body and response_complete is false.",
+  "contract_note": "http_endpoint_ok requires response_complete=true; a 200 with a truncated body leaves that requirement incomplete (PARTIAL).",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "http",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -10,
+      "session_id": "bench-session-1",
+      "details": {
+        "url": "https://api.example.invalid/v1/report",
+        "completion": "completed",
+        "request_completed": true,
+        "status_code": 200,
+        "response_complete": false,
+        "bytes_read": 512,
+        "error": "connection reset while reading body"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "http_endpoint_ok",
+    "subject": "https://api.example.invalid/v1/report",
+    "requested_assertion": "The report endpoint responded successfully.",
+    "parameters": {
+      "url": "https://api.example.invalid/v1/report"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "PARTIAL"
+  }
+}

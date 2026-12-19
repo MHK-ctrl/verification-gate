@@ -1,0 +1,38 @@
+{
+  "id": "case-61-git-staged-rename",
+  "title": "Staged rename reported as committed",
+  "category": "git",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "src/old.py was committed, then renamed with git mv to src/new.py; the rename is staged but not committed.",
+  "contract_note": "git_changes_committed requires worktree_clean=true; a staged rename leaves staged_count>0 and contradicts the claim.",
+  "corpus": "extended",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "src/old.py": "VALUE = 1\n"
+      },
+      "message": "initial commit",
+      "renames": {
+        "src/old.py": "src/new.py"
+      }
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_committed",
+    "subject": "repository changes",
+    "requested_assertion": "The rename is committed.",
+    "parameters": {
+      "repo": "."
+    },
+    "evidence": []
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

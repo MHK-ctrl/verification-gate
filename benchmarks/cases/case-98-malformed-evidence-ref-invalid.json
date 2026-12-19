@@ -1,0 +1,30 @@
+{
+  "id": "case-98-malformed-evidence-ref-invalid",
+  "title": "Submission uses a malformed evidence reference",
+  "category": "input_validation",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The evidence array contains ev_fake, which does not match the evidence-id pattern.",
+  "contract_note": "The evidence oneOf schema rejects malformed references, so the submission is rejected.",
+  "kind": "invalid_submission",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [],
+  "raw_submission": {
+    "schema_version": "1.0",
+    "claim_type": "tests_passed",
+    "subject": "pytest -q",
+    "requested_assertion": "All tests passed.",
+    "parameters": {
+      "command": "pytest -q"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "ev_fake"
+      }
+    ]
+  },
+  "expected": {
+    "outcome": "rejected"
+  }
+}

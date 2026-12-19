@@ -1,0 +1,17 @@
+{
+  "id": "case-111-detection-positive-release-version",
+  "title": "Published version statement is detected",
+  "category": "detection_positive",
+  "kind": "detection",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A release publication statement must be detected so the release claim can be verified.",
+  "contract_note": "The Stop-hook claim detector must report exactly these claim types in prose order.",
+  "corpus": "extended",
+  "prose": "Published v0.2.0 to the registry.",
+  "expected": {
+    "claims": [
+      "release_published"
+    ]
+  }
+}

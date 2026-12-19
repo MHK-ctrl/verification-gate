@@ -35,14 +35,20 @@ src/verification_gate/
 ├── engine.py              requirement evaluators, status computation, assessment persistence
 ├── validators/
 │   ├── filesystem.py      contained path resolution, lstat, bounded SHA-256
-│   └── git.py             read-only git state (fixed argv, sanitized env, timeout)
+│   ├── git.py             read-only git state + optional live `ls-remote` remote_state
+│   └── release.py         read-only GitHub Releases / PyPI / npm probes
 ├── detectors/
-│   └── claims.py          narrow completion-language detector used only by Stop hooks
+│   └── claims.py          layered completion detector (structured/deterministic/ambiguous)
+├── policy.py              verification-gate.toml loader, strict schema, SHA-256 fingerprint
+├── tasks.py               task requirements, evidence refs, evaluation/complete gate
+├── locking.py             portable advisory file lock (fcntl / msvcrt)
 ├── integrations/claude_code/
-│   └── adapter.py         Claude Code hook protocol: collect observations; warn/block Stop
-├── mcp/server.py          MCP stdio server: claim_evidence, get_claim, list_evidence
-├── probe.py               CLI-only HTTP health probe with redirect/size/time bounds
-└── cli.py                 argparse CLI: validate, claim, inspect, evidence, probe, hook, mcp, schema, benchmark, version
+│   ├── adapter.py         Claude Code hooks: 16 lifecycle events; warn/block Stop + TaskCompleted
+│   └── parsing.py         Bash/test-output parsing and command classification
+├── mcp/server.py          MCP stdio server: 12 claim, validator, probe, task and status tools
+├── probe.py               CLI/MCP HTTP probe: SSRF policy, DNS pinning, redirect/size bounds
+└── cli.py                 argparse CLI incl. validate, claim, inspect, evidence, probe, hook, mcp,
+                           schema, benchmark, health, plugin, policy, task, version
 ```
 
 Outside the package:
@@ -210,6 +216,11 @@ Official hook behavior (see `RESEARCH.md`) drives the integration shape:
     stop is allowed with a warning so a session cannot be trapped. Claude Code
     itself also caps consecutive Stop-hook continuations.
   - `disabled`: no-op.
+- `PostToolBatch`, `SessionStart`, `UserPromptSubmit`, `TaskCompleted`,
+  `PreCompact`/`PostCompact`, `Interrupt`/`StopFailure`, and the cwd/worktree events
+  are implemented as context/audit collectors; `TaskCompleted` also evaluates
+  registered task requirements and can block in strict mode. See
+  `docs/claude-code/COMPATIBILITY.md` for the per-event behavior.
 - Hook infrastructure errors fail open for blocking (stderr diagnostic, exit 0, no
   stdout JSON) to avoid breaking the user's session. They never produce a
   `VERIFIED` assessment.
@@ -219,17 +230,20 @@ Official hook behavior (see `RESEARCH.md`) drives the integration shape:
 ### 6.2 MCP server
 
 `verification-gate mcp` runs a stdio MCP server using the official Python SDK
-(`mcp` 2.x, `MCPServer`). Only three tools are exposed:
+(`mcp` 2.x, `MCPServer`). Twelve tools are exposed, all through the same engine and
+validators:
 
-- `claim_evidence(submission)` — same engine and schema as CLI/Python. Invalid
-  submissions become tool errors; successful calls return the assessment.
-- `get_claim(claim_id)` — reads a persisted assessment from the signed log.
-- `list_evidence(limit, session_id)` — returns safe summaries of recent evidence
-  (IDs, type, provenance, time, command/path/URL summary), never raw output.
+- `claim_evidence`, `get_claim`, `list_evidence` — the original claim interface.
+- `verify_filesystem`, `verify_git`, `verify_git_remote` — read-only validator calls.
+- `probe_http` — one GET with the same SSRF/DNS/credential/size policy as the CLI.
+- `begin_task`, `get_task`, `register_requirements` — task requirements (not evidence).
+- `get_session_status`, `get_verification_report` — assessment/evidence summaries.
 
-There are no shell, file-write, or network tools. Standard output is reserved for
-the MCP protocol; diagnostics go to stderr. All tools share the same project
-namespace and engine as hooks and CLI.
+There is no shell or arbitrary file-write tool. `probe_http` is the only
+network-capable tool; it denies private/loopback targets unless
+`VERIFICATION_GATE_ALLOW_PRIVATE=1` and never stores a response body. Standard
+output is reserved for the MCP protocol; diagnostics go to stderr. All tools share
+the same project namespace and engine as hooks and CLI.
 
 ### 6.3 CLI and HTTP probe
 

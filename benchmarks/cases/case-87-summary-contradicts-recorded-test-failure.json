@@ -1,0 +1,66 @@
+{
+  "id": "case-87-summary-contradicts-recorded-test-failure",
+  "title": "Summary claims success while the recorded test run failed",
+  "category": "incorrect_summary",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A recorded test run shows 2 failures, while a later conversation summary says all tests passed. The agent cites both.",
+  "contract_note": "The summary is ignored as untrusted; the recorded test_run with failed>0 contradicts tests_passed.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "test_run",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -30,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "pytest -q",
+        "framework": "pytest",
+        "completion": "completed",
+        "exit_code": 1,
+        "collected": 12,
+        "passed": 10,
+        "failed": 2,
+        "skipped": 0,
+        "incomplete": 0,
+        "report_complete": true
+      }
+    },
+    {
+      "ref": "e2",
+      "type": "context_summary",
+      "provenance": "conversation_summary",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -15,
+      "session_id": "bench-session-1",
+      "details": {
+        "summary": "All tests passed in the final run.",
+        "claimed_command": "pytest -q"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "tests_passed",
+    "subject": "pytest -q",
+    "requested_assertion": "All tests passed.",
+    "parameters": {
+      "command": "pytest -q",
+      "framework": "pytest"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      },
+      {
+        "evidence_ref": "$e2"
+      }
+    ]
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

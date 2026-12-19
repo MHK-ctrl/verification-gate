@@ -2,8 +2,10 @@
 
 This document defines what `verification-gate` accepts as evidence, how a claim is
 evaluated, and why a status is assigned. It describes the implementation in
-`src/verification_gate/` as of engine `0.1.0`. The generated JSON Schemas under
-`schemas/` are the machine-readable counterpart of this document.
+`src/verification_gate/` as of engine `0.2.0`, schema `1.0`, including the Claude
+Code plugin scaffolding and the optional live git/release observations present in
+the working tree on 2026-12-18. The generated JSON Schemas under `schemas/` are
+the machine-readable counterpart of this document.
 
 ## 1. The one rule
 
@@ -29,7 +31,7 @@ or its alias `submit_claim`; MCP: the `claim_evidence` tool; CLI:
 | `description` | no | Optional free-text context (≤ 2000 chars). Not used for evaluation. |
 | `scope` | no | `{root, target, session_id, environment}`. All optional. |
 | `parameters` | yes | Claim-type-specific parameters, validated by §5. Unknown keys are rejected. |
-| `evidence` | yes | Up to 50 entries. Either `{"evidence_ref": "ev_…"}` or an inline evidence object. |
+| `evidence` | yes | Up to 50 entries; may be empty. Either `{"evidence_ref": "ev_…"}` or an inline evidence object. |
 | `max_evidence_age_seconds` | no | Integer in `[1, 604800]`; defaults per claim type. |
 
 Forbidden by the schema: `status`, `claim_id`, `supported`, `allowed_to_claim`,
@@ -56,6 +58,52 @@ for filesystem and git claim types; their observations are listed in
 `evidence_considered` with `"source": "validator"` and are not persisted to the
 evidence store.
 
+The `evidence` array is **required but may be empty** (`minItems` is not set). A
+filesystem or git claim can therefore reach `VERIFIED` from the in-process
+validator alone; process, HTTP, deployment and release claims cannot.
+
+### 2.2 Provenance and fields in 0.2.0
+
+**No new provenance values** were added: the four values in §3 still cover every
+record. The evidence-record and assessment schemas are still `1.0`; the only
+schema change is `engine_version` `0.2.0`.
+
+Newly possible evidence *details* (not top-level fields):
+
+- `git` with `operation: "remote_state"` — a live `git ls-remote` observation
+  (`remote_sha`, `remote_exists`, `in_sync`, `method: "ls-remote"`, `remote_url`,
+  `local_sha`), recorded by `validators/git.py::validate_remote_state` with
+  `provenance: independent_validator`.
+- `publication` from the built-in release probe — `registry`, `release`,
+  `status` (`published`/`not_found`/`error`), `url`, `method`, and
+  `observed_by: "verification-gate.validators.release"`, with
+  `provenance: independent_validator`.
+
+**No policy fingerprint, task id, worktree identity or session id is stored on the
+evidence record or assessment.** Task and policy state live outside the evidence
+contract:
+
+- `src/verification_gate/tasks.py` keeps one JSON record per task under the project
+  state directory with `task_id`, `policy_fingerprint`, requirements and evidence
+  refs. It is a requirement tracker; it is not evidence and it is not read by the
+  engine's status computation.
+- `src/verification_gate/policy.py` parses `verification-gate.toml` and computes a
+  SHA-256 fingerprint over the canonical policy. MCP `begin_task` loads the
+  project policy (or a fixed empty default) and records its fingerprint; the CLI
+  `task evaluate --policy` compares it and reports `policy_mismatch`. MCP has no
+  evaluate/complete tool.
+- `validators/git.py::repository_identity` reports `toplevel`, `git_dir`,
+  `common_dir` and `is_worktree` for a repository. The engine does not persist this
+  as evidence; it is used to scope the live remote probe.
+
+The plugin lifecycle hooks write only `context_summary` records (provenance
+`conversation_summary`) whose `details` may contain a `task_id`, `session_source`,
+`project_root`, `worktree_create`/`worktree_remove`, `path`, `branch`,
+`interruption`, `stop_failure`, `cwd_changed`, `directory_added`, `ledger`,
+`compact_summary`, `batch_size` or `tool_names`. Those keys are audit metadata:
+`context_summary` is always untrusted (§3), so none of them can satisfy a
+requirement. No field is promoted into claim semantics by its presence.
+
 ## 3. Provenance levels
 
 | `provenance` value | Trusted? | Typical source | Effect |
@@ -68,6 +116,15 @@ evidence store.
 Two evidence **types** are also never evidence regardless of recorded provenance:
 `agent_assertion` and `context_summary`. They are always ignored with kind
 `recorded_agent_assertion` or `recorded_context_summary`.
+
+The plugin lifecycle handlers (`SessionStart`, `UserPromptSubmit`, `TaskCompleted`,
+`PostToolBatch`, `PreCompact`, `PostCompact`, `Interrupt`, `StopFailure`,
+`CwdChanged`, `DirectoryAdded`, `WorktreeCreate`, `WorktreeRemove`) write
+`context_summary` records with `conversation_summary` provenance. They are useful
+for audit and for showing context to the agent, but they are **never evidence** and
+cannot verify a claim. In particular, a recorded `task_id` or
+`worktree_create: true` does not prove that a task or worktree operation succeeded
+in the sense of a claim type.
 
 The store's `append` API accepts every provenance value because honest collectors
 may need to record untrusted context for inspection. Only collectors trusted by the
@@ -177,6 +234,29 @@ returns the valid prefix plus an error. The engine then:
 `EvidenceStore.append` refuses to append when the existing log fails verification,
 so a tampered log is not silently extended.
 
+Storage notes:
+
+- Each log has a signed `<log>.head` checkpoint beside it containing
+  `version`, `seq`, `last_hash`, `records` and `log`. On load, the checkpoint is
+  verified against the JSONL count/last hash; a shortened or deleted suffix is
+  reported as suffix truncation instead of being silently accepted. The head is
+  written under the same lock and key, and lives under the same trust boundary:
+  a same-user attacker can remove or rewrite both files.
+- The signing key is **shared by every project** under a state directory
+  (`<state_dir>/signing.key`). Each project has its own `evidence.jsonl` and
+  `assessments.jsonl` under `projects/<project_id>/`, chained independently.
+- `project_id` is `SHA-256(realpath(project_root))[:16]`. Two paths to the same
+  real directory share a project namespace; a copy is a different project.
+- The evidence store uses the portable `file_lock` from
+  `src/verification_gate/locking.py` (`fcntl`/`msvcrt`, or a no-op fallback when
+  neither is available). Windows CI has been added but not executed locally.
+- There is **no key rotation and no log rotation/retention** in this tree. Deleting
+  or replacing the key makes existing lines fail verification; appends are then
+  refused. Deleting the log or state directory destroys history. See
+  `LIMITATIONS.md` L24/L26.
+- `append` also refuses when an existing log is missing its trailing newline,
+  because the chain's last-line hash cannot be computed unambiguously.
+
 ## 5. Claim types and requirements
 
 Parameters are validated strictly by `schema.py`. Timestamps in evidence are
@@ -201,7 +281,9 @@ size (`≤ 40` keys) and are interpreted defensively by the engine.
   `completion: "started"`), or completed without an observed exit code.
 - **Limits:** A command's exit status says nothing about whether it did what the
   agent intended (see `LIMITATIONS.md`), and only the referenced command's
-  evidence is matched.
+  evidence is matched. In the Stop/SubagentStop hook path no `command` parameter is
+  available, so **any** fresh completed `process`/`test_run` record for the session
+  can satisfy the claim; the hook cannot know which command the prose referred to.
 
 ### 5.2 `tests_passed`
 
@@ -297,28 +379,36 @@ size (`≤ 40` keys) and are interpreted defensively by the engine.
     "git_push"` (optional `git_remote`, `git_branch` must match when present), or
     `git` evidence with `operation: "push"` and a `push_status` field;
   - read-only git validator observation (`operation: "push_state"`) comparing
-    `refs/heads/<branch>` with `refs/remotes/<remote>/<branch>`.
+    `refs/heads/<branch>` with `refs/remotes/<remote>/<branch>`;
+  - optional live remote observation (`operation: "remote_state"`) produced by
+    `git ls-remote` when `VERIFICATION_GATE_VERIFY_GIT_REMOTE=1`. When present, it
+    takes precedence over the local tracking ref.
 - **Requirements:** `push_confirmed`, `remote_tracking_matches_local`.
 - **Satisfied:** the latest push observation shows a completed, non-background
-  process with exit code `0` (or `push_status: "confirmed"`), **and** the
+  process with exit code `0` (or `push_status: "confirmed"`), **and** either the
+  live remote request reports `in_sync: true`, or (when live mode is off) the
   independent validator observes the remote-tracking ref exists and equals the
   local branch SHA.
 - **Contradicted:** push process completion in `timed_out`/`killed`/`interrupted`/
   `failed`/`error` or non-zero exit; `push_status` of `rejected`, `failed`, or
-  `not_pushed`; or a fresh validator observation showing an existing
-  remote-tracking ref that differs from the local SHA.
+  `not_pushed`; a fresh validator observation showing an existing tracking ref
+  that differs from the local SHA; or a live observation showing the remote
+  branch exists with a different SHA.
 - **Partial:** a confirmed push with no local remote-tracking ref (missing
   evidence does not prove the push failed), tracking ref matches but no fresh
   push confirmation exists, or a push is confirmed but the tracking/remote state
   is absent or unknown.
 - **Unverified:** neither push observations nor tracking state are available and
   nothing relevant is stale.
-- **Critical limitation:** "remote-tracking" means the local
-  `refs/remotes/<remote>/<branch>` ref, which git updates after a successful push
-  but which is **not** a live query of the remote server. Another machine could
-  have pushed or the remote could have been rewritten since. The validator never
-  contacts the network. A stronger claim needs a remote-side probe or CI check
-  recorded by an independent collector.
+- **Live remote limits:** live mode is opt-in, performs one read-only
+  `git ls-remote`, and accepts only configured remote names or
+  `file://`/`https://`/`ssh://` URLs from a strict allowlist (transport helpers
+  such as `ext::` are rejected). It uses a sanitized environment without `HOME`,
+  `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_SSH_COMMAND="ssh -oBatchMode=yes"`, and a
+  bounded timeout. It can still be blocked by network, credentials or host
+  configuration; in that case the requirement is `missing`, not `satisfied`.
+  Without live mode, "remote-tracking" means the local
+  `refs/remotes/<remote>/<branch>` ref and no network is contacted.
 
 ### 5.8 `http_endpoint_ok`
 
@@ -337,13 +427,19 @@ size (`≤ 40` keys) and are interpreted defensively by the engine.
 - **Contradicted:** completion in `timed_out`, `killed`, `interrupted`, `failed`,
   or `error`; `request_completed: false`; or any integer status code outside 2xx.
 - **Partial:** 2xx status but request/response completeness not established.
-- **Consistency rule:** `probe http` reports redirects as their 3xx status (no
-  redirect following) and caps bodies at 4 MiB; a larger body is recorded with
+- **Consistency rule:** `probe http` uses a single request with a 4 MiB default cap
+  (configurable 1 byte–16 MiB through the Python API), does not follow redirects by
+  default, and records only status/metadata/hash. Private, loopback, link-local,
+  multicast, reserved and unspecified destinations are refused unless
+  `VERIFICATION_GATE_ALLOW_PRIVATE=1`; see §6. A larger body is recorded with
   `response_complete: false`, yielding at most `PARTIAL`.
 - **Limits:** A single GET at one moment does not prove every endpoint, method, or
   user flow works. For URLs that require authentication, the probe does not accept
   URL credentials; use a collector that can produce evidence without embedding
-  secrets in the URL.
+  secrets in the URL. Optional redirect (`follow_redirects`/`max_redirects`), retry
+  and expected status/content-type/header checks exist in the Python API; when a
+  check does not match, the observation is unchanged and only the boolean
+  (`status_matches`, `content_type_matches`, `missing_headers`) records it.
 
 ### 5.9 `deployment_healthy`
 
@@ -374,12 +470,32 @@ size (`≤ 40` keys) and are interpreted defensively by the engine.
 ### 5.10 `release_published`
 
 - **Parameters:** `registry` (optional, ≤ 60 chars; case-insensitive match),
-  `release` (optional, ≤ 120 chars; exact match).
-- **Evidence:** `publication` records with `registry`, `release`, and `status`.
-  `verification-gate` 0.1.0 has no built-in registry probe; a trusted integrator
-  or release pipeline must record these observations through
-  `EvidenceStore.append(type="publication", provenance="independent_validator" or
-  "observed_tool_result", …)`. Agent-created records are outside the trust model.
+  `release` (optional, ≤ 120 chars; exact match). PyPI accepts
+  `name@version`; a published version that differs from the requested one is
+  reported as `not_found` rather than accepted.
+- **Evidence:**
+  - a recorded `publication` record with `registry`, `release`, and `status`,
+    written by a trusted collector; **and/or**
+  - a built-in probe observation created by the engine when **both** `registry`
+    and `release` are supplied, no trusted recorded publication for that
+    registry/release exists, and `VERIFICATION_GATE_DISABLE_RELEASE_PROBE` is not
+    `1`. Supported registry aliases are GitHub Releases, PyPI and npm; the probe
+    performs one read-only HTTPS GET to the registry API and records a
+    `publication` observation only for `published` or `not_found` (probe
+    `error`/`unsupported` outcomes are not added, so the claim remains
+    `UNVERIFIED` absent other evidence), never the response body.
+- **Requirement:** `publication_confirmed`.
+- **Satisfied:** a relevant fresh record has `status` in `published`, `released`,
+  or `live`.
+- **Contradicted:** a relevant fresh record has `status` in `draft`, `failed`,
+  `not_found`, `unpublished`, `deleted`, or `pending`.
+- **Partial:** a relevant fresh record exists with any other status, or only
+  stale publication records are available (stale handling follows the general rule).
+- **Limits:** A probe observes one registry API response at one moment; caching,
+  propagation delay, private registries, deleted releases after the probe, and
+  unsupported registries all remain outside the guarantee. When the engine
+  performs the probe it is an independent validator observation, not proof that
+  the package is installable or that its contents are correct.
 - **Requirement:** `publication_confirmed`.
 - **Satisfied:** a relevant fresh record has `status` in `published`, `released`,
   or `live`.
@@ -421,7 +537,28 @@ only the documented keys affect evaluation.
 `url`, `method` (`GET`), `status_code` (int or null), `request_completed` (bool),
 `response_complete` (bool), `completion` (`completed`/`timed_out`/`failed`),
 `content_type` (string or null), `response_bytes` (int), `body_sha256` (string or
-null), `error` (string or null, truncated).
+null), `error` (string or null, truncated). Optional keys appear only when the
+caller asked for them: `attempts` (retries used), `redirects` (followed URLs) and
+`final_url`, `expected_status`/`status_matches`,
+`expected_content_type`/`content_type_matches`,
+`required_headers`/`missing_headers`. These checks are observations; they never
+change `completion` or the status code.
+
+### Live remote git (`git`, `operation: "remote_state"`)
+
+`remote`, `remote_url`, `branch`, `local_sha`, `remote_sha`, `remote_exists`,
+`in_sync`, `method: "ls-remote"`, `error`. Produced only when live remote
+verification is enabled (`VERIFICATION_GATE_VERIFY_GIT_REMOTE=1` for claims, or an
+explicit `verify_git_remote` MCP call). Not stored by the engine; it is a fresh
+validator item. It never fetches or writes.
+
+### Release registry observation (`publication`)
+
+From the built-in probe: `registry`, `release`, `status`, `url`, `version`,
+`method: "GET"`, `status_code`, `content_type`, `response_bytes`, `body_sha256`,
+`error`, `observed_by: "verification-gate.validators.release"`. Body content is
+never stored. Continue to accept `publication` records from other trusted
+integrators with the same `status` vocabulary.
 
 ### Deployment (`deployment`)
 
@@ -431,6 +568,30 @@ keys are allowed.
 ### Publication (`publication`)
 
 `registry`, `release`, `status`, optional `url`/`observed_by`. No raw tokens.
+
+### Lifecycle context (`context_summary`) — never evidence
+
+Written by the plugin's lifecycle handlers with provenance `conversation_summary`.
+These records are ignored by the engine. Keys seen in this tree:
+
+| Origin | `details` keys |
+|---|---|
+| `hook:claude-code.post-tool-batch` | `batch_size`, `tool_names` |
+| `hook:claude-code.session-start` | `session_source`, `project_root`, `engine_version` (a literal in the adapter, not `models.ENGINE_VERSION`) |
+| `hook:claude-code.task-completed` | `task_id`, `session_id`, `agent_id`, `evidence_count` |
+| `hook:claude-code.pre-compact` | `ledger`, `trigger`, `session_id`, `evidence_count`, `assessment_count` |
+| `hook:claude-code.post-compact` | `compact_summary`, `session_id` |
+| `hook:claude-code.interrupt` | `interruption`, `session_id` |
+| `hook:claude-code.stop-failure` | `stop_failure`, `session_id` |
+| `hook:claude-code.cwd-changed` | `cwd_changed`, `old_cwd`, `new_cwd`, `session_id` |
+| `hook:claude-code.directory-added` | `directory_added`, `directory`, `session_id` |
+| `hook:claude-code.worktree-create` | `worktree_create`, `path`, `branch`, `session_id` |
+| `hook:claude-code.worktree-remove` | `worktree_remove`, `path`, `session_id` |
+
+`PreCompact` filters assessments by `body.get("session_id")`, but assessments do
+not carry a `session_id` field (the assessment schema forbids it), so its ledger
+currently reports zero assessments regardless of session. Treat all of these
+records as audit notes, not verification inputs.
 
 ### Filesystem (`filesystem`) and git (`git`)
 
@@ -448,5 +609,15 @@ filesystem/git claims always re-run the validator to observe current state.
   claim unless the claim type's requirements say so.
 - It does not cover operations for which no claim type or collector exists. Agents
   should be honest about unverified work rather than stretching another claim type.
+- The Claude Code **plugin** adds lifecycle hooks and commands, but most of them
+  only record untrusted `context_summary` notes or print advisory text. Only
+  `Stop`/`SubagentStop` in `strict` mode can block, and only for claim types the
+  layered detector recognizes. Declared plugin settings such as `mode`,
+  `strictBlockLimit` and `evidenceFreshnessMinutes` are not read by the hook
+  binary/adapter in this tree.
+- `verification-gate.toml` and the task lifecycle are exposed through CLI
+  `policy`/`task` commands; MCP `begin_task` records a policy fingerprint and
+  requirements, but MCP has no evaluate/complete tool. The example policy under
+  `examples/policy/` does not parse with the current loader.
 - It cannot stop a same-user malicious process from editing the store, key, or
   code. See `THREAT_MODEL.md` for the full boundary and residual risks.

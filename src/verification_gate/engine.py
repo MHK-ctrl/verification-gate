@@ -7,6 +7,7 @@ validators and probe records) and returns a structured assessment.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import secrets
 from collections.abc import Callable
@@ -23,6 +24,7 @@ from .models import (
     SCHEMA_VERSION,
     TRUSTED_PROVENANCE,
     UNTRUSTED_EVIDENCE_TYPES,
+    Provenance,
     Status,
     isoformat_z,
     parse_timestamp,
@@ -351,6 +353,67 @@ class VerificationEngine:
                         branch=params.get("branch"),
                     )
                 )
+                if os.environ.get("VERIFICATION_GATE_VERIFY_GIT_REMOTE") == "1":
+                    from .validators.git import validate_remote_state
+
+                    items.append(
+                        validate_remote_state(
+                            base_root,
+                            repo=params.get("repo", "."),
+                            remote=params.get("remote", "origin"),
+                            branch=params.get("branch"),
+                            timeout=5,
+                        )
+                    )
+            elif claim_type == "release_published":
+                registry = params.get("registry")
+                release = params.get("release")
+                if (
+                    registry
+                    and release
+                    and os.environ.get("VERIFICATION_GATE_DISABLE_RELEASE_PROBE") != "1"
+                ):
+                    # A trusted collector's publication evidence takes precedence;
+                    # probe only when no trusted record exists for this release.
+                    recorded = [
+                        r
+                        for r in self.store.load().records
+                        if r.get("type") == "publication"
+                        and r.get("provenance") in TRUSTED_PROVENANCE
+                        and str(r.get("details", {}).get("registry", "")).lower()
+                        == str(registry).lower()
+                        and str(r.get("details", {}).get("release", "")) == str(release)
+                    ]
+                    if not recorded:
+                        # Read-only registry observation. The probe returns an
+                        # observation, not a status; the engine decides below.
+                        from .validators.release import ReleaseInputError, probe_release
+
+                        try:
+                            observed = probe_release(str(registry), str(release), timeout=5)
+                        except (ReleaseInputError, OSError):
+                            observed = None
+                        if observed and observed.get("status") in ("published", "not_found"):
+                            now_iso = isoformat_z(utcnow())
+                            items.append(
+                                {
+                                    "evidence_id": "val_release_" + hashlib.sha256(
+                                        f"{registry}|{release}|{observed.get('status')}|{now_iso}".encode()
+                                    ).hexdigest()[:24],
+                                    "type": "publication",
+                                    "provenance": Provenance.INDEPENDENT_VALIDATOR.value,
+                                    "details": {
+                                        "registry": registry,
+                                        "release": release,
+                                        "status": observed.get("status"),
+                                        "url": observed.get("url"),
+                                        "method": observed.get("method"),
+                                        "observed_by": "verification-gate.validators.release",
+                                    },
+                                    "observed_at": now_iso,
+                                    "origin": "validator:release",
+                                }
+                            )
         except (ValidatorError, KeyError, OSError) as exc:
             if strict:
                 raise ClaimInputError(f"validator rejected claim parameters: {exc}") from exc
@@ -972,6 +1035,16 @@ class VerificationEngine:
         state_items = [i for i in state_items if i.details.get("remote") == remote]
         if branch is not None:
             state_items = [i for i in state_items if i.details.get("branch") == branch]
+        remote_items = [
+            i for i in fresh if i.type == "git" and i.details.get("operation") == "remote_state"
+        ]
+        remote_items = [i for i in remote_items if i.details.get("remote") == remote]
+        if branch is not None:
+            remote_items = [i for i in remote_items if i.details.get("branch") == branch]
+        if remote_items:
+            # Live, read-only remote observation takes precedence over the local
+            # remote-tracking ref when explicitly enabled.
+            state_items = []
         stale_rel = push_obs_relevant(stale) + [
             i
             for i in stale
@@ -979,15 +1052,39 @@ class VerificationEngine:
             and i.details.get("operation") == "push_state"
             and i.details.get("remote") == remote
         ]
-        if not push_obs and not state_items:
+        if not push_obs and not state_items and not remote_items:
             return _no_fresh(reqs, stale_rel, "git push")
 
         contradicted_by: list[str] = []
         reasons: list[str] = []
         req_state: dict[str, str] = {"push_confirmed": "missing", "remote_tracking_matches_local": "missing"}
 
-        # Validate the push state observation from the independent validator.
-        if state_items:
+        # Validate the live remote observation when present, else the local tracking ref.
+        if remote_items:
+            rt = self._latest_group(remote_items)[0]
+            rd = rt.details
+            if rd.get("in_sync") is True and not rd.get("error"):
+                req_state["remote_tracking_matches_local"] = "satisfied"
+                reasons.append(f"Live remote branch matches local HEAD (evidence {rt.evidence_id}).")
+            elif rd.get("in_sync") is False and not rd.get("error"):
+                if rd.get("remote_exists") is False:
+                    req_state["remote_tracking_matches_local"] = "missing"
+                    reasons.append(
+                        f"Live remote branch does not exist; push is unverified (evidence {rt.evidence_id})."
+                    )
+                else:
+                    req_state["remote_tracking_matches_local"] = "contradicted"
+                    contradicted_by.append(rt.evidence_id)
+                    reasons.append(
+                        f"Live remote branch differs from local HEAD (evidence {rt.evidence_id})."
+                    )
+            else:
+                req_state["remote_tracking_matches_local"] = "missing"
+                reasons.append(
+                    f"Live remote state could not be checked (evidence {rt.evidence_id}, "
+                    f"{rd.get('error') or 'unknown error'})."
+                )
+        elif state_items:
             st = self._latest_group(state_items)[0]
             sd = st.details
             if sd.get("in_sync") is False and not sd.get("error"):

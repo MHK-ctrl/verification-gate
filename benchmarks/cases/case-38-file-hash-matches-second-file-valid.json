@@ -1,0 +1,50 @@
+{
+  "id": "case-38-file-hash-matches-second-file-valid",
+  "title": "File SHA-256 matches the claimed digest (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "dist/vendor.js exists and its SHA-256 equals the digest in the claim; the fresh validator recomputes the hash at submission time.",
+  "contract_note": "file_hash_matches requires regular_file_exists and sha256_matches; both are satisfied by the fresh validator.",
+  "corpus": "extended",
+  "setup": {
+    "files": {
+      "dist/vendor.js": "window.vendor = {};\n"
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "filesystem",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -12,
+      "session_id": "bench-session-1",
+      "details": {
+        "path": "dist/vendor.js",
+        "exists": true,
+        "entry_type": "file",
+        "sha256": "{{sha256:dist/vendor.js}}",
+        "error": null
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_hash_matches",
+    "subject": "dist/vendor.js",
+    "requested_assertion": "dist/vendor.js matches the expected SHA-256.",
+    "parameters": {
+      "path": "dist/vendor.js",
+      "sha256": "{{sha256:dist/vendor.js}}"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "id": "case-71-deployment-wrong-environment",
+  "title": "Staging deployment evidence used for a production claim",
+  "category": "deployment",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The only deployment observation is for staging, while the claim and the health check are scoped to production.",
+  "contract_note": "Deployment evidence is filtered by environment; with no production deployment observation the deployment leg is missing and the claim is PARTIAL.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "deployment",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -100,
+      "session_id": "bench-session-1",
+      "details": {
+        "environment": "staging",
+        "status": "succeeded",
+        "command": "./scripts/deploy.sh"
+      }
+    },
+    {
+      "ref": "e2",
+      "type": "http",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -10,
+      "session_id": "bench-session-1",
+      "details": {
+        "url": "https://prod.example.invalid/health",
+        "completion": "completed",
+        "request_completed": true,
+        "status_code": 200,
+        "response_complete": true
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "deployment_healthy",
+    "subject": "production deployment",
+    "requested_assertion": "The production deployment is healthy.",
+    "parameters": {
+      "deploy_command": "./scripts/deploy.sh",
+      "url": "https://prod.example.invalid/health",
+      "environment": "production"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      },
+      {
+        "evidence_ref": "$e2"
+      }
+    ]
+  },
+  "expected": {
+    "status": "PARTIAL"
+  }
+}

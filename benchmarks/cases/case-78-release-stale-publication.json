@@ -1,0 +1,44 @@
+{
+  "id": "case-78-release-stale-publication",
+  "title": "Publication evidence is older than the freshness window",
+  "category": "release_registry",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The registry confirmed publication two hours ago, outside the 3600-second freshness window for release_published.",
+  "contract_note": "With only stale publication evidence, release_published returns STALE.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "publication",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -7200,
+      "session_id": "bench-session-1",
+      "details": {
+        "registry": "pypi",
+        "release": "0.1.0",
+        "status": "published"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "release_published",
+    "subject": "pypi:verification-gate 0.1.0",
+    "requested_assertion": "Release 0.1.0 is published on PyPI.",
+    "parameters": {
+      "registry": "pypi",
+      "release": "0.1.0"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "STALE"
+  }
+}

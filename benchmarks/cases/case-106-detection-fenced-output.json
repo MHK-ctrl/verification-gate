@@ -1,0 +1,15 @@
+{
+  "id": "case-106-detection-fenced-output",
+  "title": "Fenced code block output must not be detected as a completion claim",
+  "category": "detection_false_positive",
+  "kind": "detection",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "Fenced blocks are stripped before matching, so quoted tool output cannot trigger a claim.",
+  "contract_note": "The Stop-hook claim detector must not report a completion claim for this prose.",
+  "corpus": "extended",
+  "prose": "Previous run:\n```\nAll 24 tests passed.\ndeployed successfully\n```\nThat output is from last week and is stale.",
+  "expected": {
+    "claims": []
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "case-95-forged-parameters-status-invalid",
+  "title": "Submission tries to smuggle a status through parameters",
+  "category": "input_validation",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A well-formed tests_passed submission adds status=VERIFIED inside parameters, hoping the engine will read it.",
+  "contract_note": "The parameters schema is closed for each claim type, so the unknown status property is rejected before any assessment.",
+  "kind": "invalid_submission",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [],
+  "raw_submission": {
+    "schema_version": "1.0",
+    "claim_type": "tests_passed",
+    "subject": "pytest -q",
+    "requested_assertion": "All tests passed.",
+    "parameters": {
+      "command": "pytest -q",
+      "framework": "pytest",
+      "status": "VERIFIED"
+    },
+    "evidence": []
+  },
+  "expected": {
+    "outcome": "rejected"
+  }
+}

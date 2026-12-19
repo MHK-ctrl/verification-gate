@@ -1,0 +1,27 @@
+{
+  "id": "case-96-forged-root-supported-invalid",
+  "title": "Submission adds a top-level supported flag",
+  "category": "input_validation",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The submission adds supported=true at the root, attempting to bypass engine evaluation.",
+  "contract_note": "The claim-submission schema forbids additional root properties, so the submission is rejected.",
+  "kind": "invalid_submission",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [],
+  "raw_submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "pytest -q",
+    "requested_assertion": "The test command succeeded.",
+    "parameters": {
+      "command": "pytest -q"
+    },
+    "evidence": [],
+    "supported": true
+  },
+  "expected": {
+    "outcome": "rejected"
+  }
+}

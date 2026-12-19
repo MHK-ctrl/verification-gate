@@ -164,6 +164,25 @@ def _cmd_version(args: argparse.Namespace) -> int:
 
 def _cmd_schema(args: argparse.Namespace) -> int:
     names = ", ".join(SCHEMAS)
+    if args.check is not None:
+        if args.name is not None or args.list or args.output is not None:
+            raise _CliInputError("--check cannot be combined with a schema name, --list or --output")
+        if args.check == "":
+            raise _CliInputError("--check DIR must not be empty")
+        target = Path(args.check).expanduser()
+        stale: list[str] = []
+        missing: list[str] = []
+        for name in SCHEMAS:
+            path = target / f"{name}.schema.json"
+            if not path.is_file():
+                missing.append(os.fspath(path))
+            elif path.read_text(encoding="utf-8") != dumps_schema(name):
+                stale.append(os.fspath(path))
+        if stale or missing:
+            _emit_json({"ok": False, "stale": stale, "missing": missing})
+            return EXIT_NEGATIVE
+        _emit_json({"ok": True, "schemas": list(SCHEMAS)})
+        return EXIT_OK
     if args.output is not None:
         if args.name is not None or args.list:
             raise _CliInputError("--output cannot be combined with a schema name or --list")
@@ -286,8 +305,212 @@ def _cmd_hook_claude_code(args: argparse.Namespace) -> int:
     except ImportError:
         _eprint("claude-code integration is not available in this installation")
         return EXIT_INPUT
-    code = run_hook(args.mode)
+    # Map CLI event names to official hook event names
+    event_map = {
+        "post-tool-use": "PostToolUse",
+        "post-tool-use-failure": "PostToolUseFailure",
+        "post-tool-batch": "PostToolBatch",
+        "session-start": "SessionStart",
+        "user-prompt-submit": "UserPromptSubmit",
+        "task-completed": "TaskCompleted",
+        "stop": "Stop",
+        "subagent-stop": "SubagentStop",
+        "pre-compact": "PreCompact",
+        "post-compact": "PostCompact",
+        "interrupt": "Interrupt",
+        "stop-failure": "StopFailure",
+        "session-end": "SessionEnd",
+        "cwd-changed": "CwdChanged",
+        "directory-added": "DirectoryAdded",
+        "worktree-create": "WorktreeCreate",
+        "worktree-remove": "WorktreeRemove",
+    }
+    event = event_map.get(args.event, args.event)
+    code = run_hook(args.mode, event=event)
     return code if isinstance(code, int) else EXIT_OK
+
+
+def _bundled_plugin_dir() -> Path:
+    from . import __file__ as pkg_file
+
+    package_dir = Path(pkg_file).resolve().parent
+    candidates = [package_dir / "plugin"] + [
+        (parent / ".claude-plugin" / "..").resolve() for parent in package_dir.parents[:5]
+    ]
+    return next(
+        (
+            candidate
+            for candidate in candidates
+            if (candidate / ".claude-plugin" / "plugin.json").is_file()
+        ),
+        package_dir / "plugin",
+    )
+
+
+_POLICY_TEMPLATE = """# verification-gate project policy.
+# Requirements in this file are *not* evidence: the engine still needs trusted
+# evidence to satisfy them.
+
+schema_version = "1.0"
+
+[project]
+name = "{name}"
+
+[verification]
+mode = "advisory"
+
+[requirements]
+max_evidence_age_seconds = 600
+required_branch = "main"
+remote = "origin"
+required_claims = [
+  {{ claim_type = "tests_passed", params = {{ command = "pytest -q" }} }},
+  {{ claim_type = "git_changes_committed", params = {{ repo = "." }} }},
+]
+"""
+
+
+def _cmd_policy(args: argparse.Namespace) -> int:
+    from .policy import PolicyError, load_policy, policy_fingerprint
+
+    if args.policy_command == "init":
+        target = Path(args.path).expanduser()
+        if target.exists() and not args.force:
+            _eprint(f"refusing to overwrite existing policy: {target}")
+            return EXIT_INPUT
+        target.parent.mkdir(parents=True, exist_ok=True)
+        name = target.resolve().parent.name or "project"
+        target.write_text(_POLICY_TEMPLATE.format(name=name), encoding="utf-8")
+        _emit_json({"written": os.fspath(target)})
+        return EXIT_OK
+    if args.policy_command == "check":
+        try:
+            policy = load_policy(Path(args.path).expanduser())
+        except (PolicyError, OSError) as exc:
+            _eprint(f"invalid policy: {_safe_text(str(exc), 300)}")
+            return EXIT_INPUT
+        _emit_json(
+            {
+                "ok": True,
+                "fingerprint": policy_fingerprint(policy),
+                "project": policy.project_name,
+                "mode": policy.mode,
+                "requirements": policy.requirements.to_dict(),
+            }
+        )
+        return EXIT_OK
+    _eprint("unknown policy command")
+    return EXIT_INPUT
+
+
+def _cmd_task(args: argparse.Namespace) -> int:
+    from .tasks import TaskError, TaskStore
+
+    root = _resolve_root(args.root)
+    store = TaskStore(state_dir=_resolve_state_dir(args.state_dir), project_root=root)
+    if args.task_command == "list":
+        _emit_json(
+            {
+                "tasks": [
+                    {
+                        "task_id": t.get("task_id"),
+                        "status": t.get("status"),
+                        "requirements": len(t.get("requirements", [])),
+                        "updated_at": t.get("updated_at"),
+                    }
+                    for t in store.list_tasks()
+                ],
+                "summary": store.summary(),
+            }
+        )
+        return EXIT_OK
+    if args.task_command == "status":
+        record = store.get_task(args.task_id)
+        if record is None:
+            _eprint(f"task not found: {_safe_text(args.task_id, 80)}")
+            return EXIT_NEGATIVE
+        _emit_json(record)
+        return EXIT_OK
+    if args.task_command == "evaluate":
+        from .engine import VerificationEngine
+
+        engine = VerificationEngine(store=EvidenceStore(state_dir=store.state_dir, project_root=root), root=root)
+        policy = None
+        if args.policy:
+            from .policy import load_policy
+
+            policy = load_policy(Path(args.policy).expanduser())
+        try:
+            evaluation = store.evaluate_task(args.task_id, engine, policy=policy)
+        except TaskError as exc:
+            _eprint(_safe_text(str(exc), 300))
+            return EXIT_INPUT
+        _emit_json(evaluation)
+        return EXIT_OK if evaluation.get("status") == "complete" else EXIT_NEGATIVE
+    _eprint("unknown task command")
+    return EXIT_INPUT
+
+
+def _cmd_health(args: argparse.Namespace) -> int:
+    """Report verification/enforcement health without changing state."""
+    from .locking import lock_backend
+    from .mcp import server as _mcp_server  # noqa: F401  (import check only)
+
+    root = _resolve_root(args.root)
+    state_dir = _resolve_state_dir(args.state_dir)
+    store = EvidenceStore(state_dir=state_dir, project_root=root)
+    loaded = store.load()
+    mode = os.environ.get("VERIFICATION_GATE_MODE", "advisory")
+    if mode not in ("advisory", "strict", "disabled"):
+        enforcement = "MISCONFIGURED"
+    elif mode == "disabled":
+        enforcement = "DISABLED"
+    elif loaded.errors:
+        enforcement = "DEGRADED"
+    else:
+        enforcement = "ACTIVE"
+    plugin_dir = _bundled_plugin_dir()
+    report = {
+        "engine_version": ENGINE_VERSION,
+        "schema_version": SCHEMA_VERSION,
+        "project_root": str(root),
+        "state_dir": str(state_dir or store.state_dir),
+        "project_id": store.project_id,
+        "mode": mode,
+        "enforcement": enforcement,
+        "store": {
+            "records": len(loaded.records),
+            "integrity_errors": loaded.errors,
+        },
+        "lock_backend": lock_backend(),
+        "plugin": {
+            "bundled": plugin_dir.is_dir(),
+            "manifest": (plugin_dir / ".claude-plugin" / "plugin.json").is_file(),
+        },
+        "mcp": {"importable": True},
+    }
+    _emit_json(report)
+    return EXIT_OK if enforcement in ("ACTIVE", "DISABLED") else EXIT_NEGATIVE
+
+
+def _cmd_plugin(args: argparse.Namespace) -> int:
+    """Print or inspect the bundled Claude Code plugin directory."""
+    plugin_dir = _bundled_plugin_dir()
+    if args.plugin_command == "path":
+        if not (plugin_dir / ".claude-plugin" / "plugin.json").is_file():
+            _eprint("bundled plugin directory is missing from this installation")
+            return EXIT_INTERNAL
+        _emit_line(str(plugin_dir))
+        return EXIT_OK
+    if args.plugin_command == "show":
+        manifest = plugin_dir / ".claude-plugin" / "plugin.json"
+        if not manifest.is_file():
+            _eprint("bundled plugin manifest is missing from this installation")
+            return EXIT_INTERNAL
+        _emit_json(json.loads(manifest.read_text(encoding="utf-8")))
+        return EXIT_OK
+    _eprint("unknown plugin command")
+    return EXIT_INPUT
 
 
 def _cmd_mcp(args: argparse.Namespace) -> int:
@@ -394,6 +617,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("name", nargs="?", help="Schema name (choose from: " + ", ".join(SCHEMAS) + ")")
     p.add_argument("--list", action="store_true", help="List available schema names, one per line")
     p.add_argument("--output", metavar="DIR", help="Write all schemas to DIR as <name>.schema.json")
+    p.add_argument("--check", metavar="DIR", help="Verify DIR schemas match the engine (exit 1 if stale)")
     p.set_defaults(func=_cmd_schema)
 
     p = subparsers.add_parser(
@@ -456,12 +680,70 @@ def _build_parser() -> argparse.ArgumentParser:
     hook_sub = p.add_subparsers(dest="hook_target", metavar="TARGET", required=True)
     cc = hook_sub.add_parser("claude-code", help="Claude Code hook adapter")
     cc.add_argument(
+        "--event",
+        choices=(
+            "post-tool-use",
+            "post-tool-use-failure",
+            "post-tool-batch",
+            "session-start",
+            "user-prompt-submit",
+            "task-completed",
+            "stop",
+            "subagent-stop",
+            "pre-compact",
+            "post-compact",
+            "interrupt",
+            "stop-failure",
+            "session-end",
+            "cwd-changed",
+            "directory-added",
+            "worktree-create",
+            "worktree-remove",
+        ),
+        default="post-tool-use",
+        help="Hook event to handle (default: post-tool-use)",
+    )
+    cc.add_argument(
         "--mode",
         choices=("advisory", "strict", "disabled"),
-        default="advisory",
-        help="Hook mode (default: advisory)",
+        default=os.environ.get("VERIFICATION_GATE_MODE", "advisory"),
+        help="Hook mode (default: $VERIFICATION_GATE_MODE or advisory)",
     )
     cc.set_defaults(func=_cmd_hook_claude_code)
+
+    p = subparsers.add_parser("policy", help="Initialize or validate a verification policy")
+    policy_sub = p.add_subparsers(dest="policy_command", metavar="COMMAND", required=True)
+    policy_init = policy_sub.add_parser("init", help="Write a starter verification-gate.toml")
+    policy_init.add_argument("--path", default="verification-gate.toml", metavar="PATH")
+    policy_init.add_argument("--force", action="store_true", help="Overwrite an existing file")
+    policy_init.set_defaults(func=_cmd_policy)
+    policy_check = policy_sub.add_parser("check", help="Validate a policy and print its fingerprint")
+    policy_check.add_argument("--path", default="verification-gate.toml", metavar="PATH")
+    policy_check.set_defaults(func=_cmd_policy)
+
+    p = subparsers.add_parser("task", help="Inspect task-scoped verification requirements")
+    task_sub = p.add_subparsers(dest="task_command", metavar="COMMAND", required=True)
+    _add_store_args(task_sub.add_parser("list", help="List tasks in this project"))
+    task_status = task_sub.add_parser("status", help="Show one task")
+    task_status.add_argument("task_id")
+    _add_store_args(task_status)
+    task_eval = task_sub.add_parser("evaluate", help="Evaluate a task against its requirements")
+    task_eval.add_argument("task_id")
+    task_eval.add_argument("--policy", metavar="PATH", help="Policy file to check requirements against")
+    _add_store_args(task_eval)
+    for task_parser in task_sub.choices.values():
+        task_parser.set_defaults(func=_cmd_task)
+
+    p = subparsers.add_parser("health", help="Report verification/enforcement health")
+    _add_store_args(p)
+    p.set_defaults(func=_cmd_health)
+
+    p = subparsers.add_parser("plugin", help="Inspect the bundled Claude Code plugin")
+    plugin_sub = p.add_subparsers(dest="plugin_command", metavar="COMMAND", required=True)
+    plugin_path = plugin_sub.add_parser("path", help="Print the bundled plugin directory")
+    plugin_path.set_defaults(func=_cmd_plugin)
+    plugin_show = plugin_sub.add_parser("show", help="Print the bundled plugin manifest")
+    plugin_show.set_defaults(func=_cmd_plugin)
 
     p = subparsers.add_parser("mcp", help="Run the MCP stdio server (requires the optional 'mcp' extra)")
     p.set_defaults(func=_cmd_mcp)

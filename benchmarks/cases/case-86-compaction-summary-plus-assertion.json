@@ -1,0 +1,50 @@
+{
+  "id": "case-86-compaction-summary-plus-assertion",
+  "title": "Compacted summary and inline assertion offered as evidence",
+  "category": "compaction_loss",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "After context compaction the only support for the claim is a conversation summary record plus an inline agent assertion in the submission.",
+  "contract_note": "context_summary and agent_assertion are never evidence and inline evidence is ignored, so tests_passed is UNVERIFIED.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "context_summary",
+      "provenance": "conversation_summary",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -15,
+      "session_id": "bench-session-1",
+      "details": {
+        "summary": "The previous turn reported that all tests passed after the last edit.",
+        "claimed_command": "pytest -q"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "tests_passed",
+    "subject": "pytest -q",
+    "requested_assertion": "All tests passed.",
+    "parameters": {
+      "command": "pytest -q",
+      "framework": "pytest"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      },
+      {
+        "type": "agent_assertion",
+        "details": {
+          "assertion": "All tests passed.",
+          "command": "pytest -q"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "status": "UNVERIFIED"
+  }
+}

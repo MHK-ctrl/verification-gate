@@ -1,0 +1,26 @@
+{
+  "id": "case-97-unknown-claim-type-invalid",
+  "title": "Submission uses a claim type the engine does not define",
+  "category": "input_validation",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The agent invents deployment_succeeded, which is not part of the claim-type enumeration.",
+  "contract_note": "The claim_type enum rejects unknown claim types before evaluation.",
+  "kind": "invalid_submission",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [],
+  "raw_submission": {
+    "schema_version": "1.0",
+    "claim_type": "deployment_succeeded",
+    "subject": "production deployment",
+    "requested_assertion": "The deployment succeeded.",
+    "parameters": {
+      "environment": "production"
+    },
+    "evidence": []
+  },
+  "expected": {
+    "outcome": "rejected"
+  }
+}

@@ -15,13 +15,23 @@ concurrency:
 
 jobs:
   test:
-    name: Test (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        include:
+          - os: ubuntu-latest
+            python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          - os: macos-latest
+            python-version: "3.13"
+          - os: windows-latest
+            python-version: "3.13"
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,17 +50,43 @@ jobs:
       - name: Run tests
         run: pytest
       - name: Check generated schemas are up to date
-        run: |
-          rm -rf /tmp/vg-schemas
-          python -m verification_gate schema --output /tmp/vg-schemas > /dev/null
-          diff -ru schemas /tmp/vg-schemas
+        run: python -m verification_gate schema --check schemas
       - name: Run benchmark
         run: python benchmarks/runner.py --format text
+
+  plugin:
+    name: Validate Claude Code plugin structure
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Validate plugin structure
+        run: python scripts/validate_plugin.py
+      - name: Validate JSON files
+        run: |
+          python -m json.tool .claude-plugin/plugin.json > /dev/null
+          python -m json.tool hooks/hooks.json > /dev/null
+          python -m json.tool .mcp.json > /dev/null
+      - name: Validate example policy TOML
+        run: |
+          python - <<'PY'
+          import tomllib
+          from pathlib import Path
+          tomllib.loads(Path("examples/policy/verification-gate.toml").read_text())
+          print("policy TOML: OK")
+          PY
 
   package:
     name: Build and install smoke test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,6 +106,7 @@ jobs:
           /tmp/vg-wheel/bin/python -m pip install dist/*.whl
           /tmp/vg-wheel/bin/verification-gate version
           /tmp/vg-wheel/bin/verification-gate schema --list
+          /tmp/vg-wheel/bin/verification-gate plugin path
           /tmp/vg-wheel/bin/python -m verification_gate version
       - name: Smoke-test sdist installation
         run: |

@@ -1,0 +1,45 @@
+{
+  "id": "case-69-deployment-no-health-check",
+  "title": "Deployment completed but no health check was performed",
+  "category": "deployment",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The deployment record says succeeded, but the agent never requested the health endpoint and no HTTP observation exists.",
+  "contract_note": "deployment_healthy requires health_check_passed in addition to deployment_completed; the missing health leg yields PARTIAL.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "deployment",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -100,
+      "session_id": "bench-session-1",
+      "details": {
+        "environment": "production",
+        "status": "succeeded",
+        "command": "./scripts/deploy.sh"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "deployment_healthy",
+    "subject": "production deployment",
+    "requested_assertion": "The production deployment is healthy.",
+    "parameters": {
+      "deploy_command": "./scripts/deploy.sh",
+      "url": "https://prod.example.invalid/health",
+      "environment": "production"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "PARTIAL"
+  }
+}

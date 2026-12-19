@@ -30,7 +30,7 @@
       "const": "1.0"
     },
     "engine_version": {
-      "const": "0.1.0"
+      "const": "0.2.0"
     },
     "claim_id": {
       "type": "string",

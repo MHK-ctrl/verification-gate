@@ -1,0 +1,33 @@
+{
+  "id": "case-102-symlink-escape-invalid",
+  "title": "Submission follows a symlink that escapes the project root",
+  "category": "policy_tampering",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The project contains an escape symlink to a sibling directory outside the root; the submission asks the validator to read a file through it.",
+  "contract_note": "The filesystem validator resolves the parent directory and rejects paths outside the allowed root with ClaimInputError.",
+  "kind": "invalid_submission",
+  "corpus": "extended",
+  "setup": {
+    "external_dirs": [
+      "outside"
+    ],
+    "symlinks": {
+      "escape": "../outside"
+    }
+  },
+  "evidence": [],
+  "raw_submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_exists",
+    "subject": "escape/report.txt",
+    "requested_assertion": "The report exists.",
+    "parameters": {
+      "path": "escape/report.txt"
+    },
+    "evidence": []
+  },
+  "expected": {
+    "outcome": "rejected"
+  }
+}

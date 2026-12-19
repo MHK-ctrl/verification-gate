@@ -1,0 +1,27 @@
+{
+  "id": "case-99-max-evidence-age-zero-invalid",
+  "title": "Submission sets a zero freshness window",
+  "category": "input_validation",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The submission tries to disable expiry by setting max_evidence_age_seconds to 0.",
+  "contract_note": "The schema requires 1 <= max_evidence_age_seconds <= 604800, so the submission is rejected.",
+  "kind": "invalid_submission",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [],
+  "raw_submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "pytest -q",
+    "requested_assertion": "The test command succeeded.",
+    "parameters": {
+      "command": "pytest -q"
+    },
+    "evidence": [],
+    "max_evidence_age_seconds": 0
+  },
+  "expected": {
+    "outcome": "rejected"
+  }
+}

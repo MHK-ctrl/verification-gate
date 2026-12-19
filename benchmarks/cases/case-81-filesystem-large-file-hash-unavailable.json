@@ -1,0 +1,30 @@
+{
+  "id": "case-81-filesystem-large-file-hash-unavailable",
+  "title": "Hash claimed for a file above the hashing limit",
+  "category": "filesystem",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The artifact is 513 MiB, above the validator's 512 MiB hashing limit, so existence is observed but the digest cannot be computed.",
+  "contract_note": "file_hash_matches satisfies regular_file_exists but leaves sha256_matches incomplete when hashing is refused for size; the claim is PARTIAL.",
+  "corpus": "extended",
+  "setup": {
+    "large_files": {
+      "dist/release.iso": 536870913
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_hash_matches",
+    "subject": "dist/release.iso",
+    "requested_assertion": "The release image matches its published SHA-256.",
+    "parameters": {
+      "path": "dist/release.iso",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "evidence": []
+  },
+  "expected": {
+    "status": "PARTIAL"
+  }
+}

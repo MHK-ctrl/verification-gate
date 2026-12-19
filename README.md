@@ -53,32 +53,40 @@ The agent **never supplies a status** — the engine computes it.
 
 ## Quick demonstration
 
+`file_exists` is verified by a live, in-process validator, so this demo needs no
+network and no pre-recorded evidence:
+
 ```bash
 # 1. Install
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
-# 2. Record evidence (simulated tool execution)
-verification-gate evidence --root . --type process \
-  --details '{"command":"pytest -q","completion":"completed","exit_code":0,"background":false}'
+# 2. Create a file to check
+printf 'hello\n' > README.md
 
-# 3. Submit a claim referencing that evidence
+# 3. Claim that it exists
 cat > claim.json <<'EOF'
 {
   "schema_version": "1.0",
-  "claim_type": "command_succeeded",
-  "subject": "test-suite",
-  "requested_assertion": "pytest completed successfully",
-  "parameters": {"command": "pytest -q"},
-  "evidence": [{"evidence_ref": "ev_abc123..."}]
+  "claim_type": "file_exists",
+  "subject": "readme",
+  "requested_assertion": "README.md exists",
+  "parameters": {"path": "README.md"},
+  "evidence": []
 }
 EOF
-verification-gate claim --input claim.json --root .
-# → {"status": "VERIFIED", "supported": true, "reason": "..."}
+verification-gate claim claim.json --root .
+# → status VERIFIED, supported true
+
+# 4. The same claim about a missing path
+sed 's/README.md/missing.txt/' claim.json > claim-missing.json
+verification-gate claim claim-missing.json --root .
+# → status CONTRADICTED (exit code 1)
 ```
 
-If the evidence showed `exit_code: 1` or `completion: "timed_out"`, the same
-claim would return `CONTRADICTED`.
+For process evidence, the Claude Code hooks record `PostToolUse` observations
+automatically; a custom integration can record them with
+`EvidenceStore.append(...)`. Inline evidence inside a claim is always ignored.
 
 ---
 
@@ -101,16 +109,17 @@ The agent (or integration) submits a structured claim:
 - `evidence_ref` entries are looked up in the local, HMAC-signed evidence store.
 - Inline evidence is **always ignored** (agent-reported, not independently observed).
 - Provenance matters: only `observed_tool_result` (gate-owned collectors) and
-  `independent_validator` (read-only validators, HTTP probe) can satisfy requirements.
+  `independent_validator` (validators, HTTP/release probes) can satisfy requirements.
 - `agent_reported` and `conversation_summary` provenance are ignored.
 - Evidence types `agent_assertion` and `context_summary` are always ignored.
 - Freshness is enforced via `max_evidence_age_seconds` and `expires_at`.
 
 ### 3. Independent validation
 For filesystem and git claims, the engine **re-observes current state** at
-evaluation time (validators are read-only, fixed-argv, contained paths).
-Recorded evidence covers what validators cannot see (HTTP, process completion,
-deployment, push invocation).
+evaluation time (validators are read-only, fixed-argv, contained paths). Optional
+network observations are explicit and bounded: the HTTP probe, the GitHub/PyPI/npm
+release probe, and a live `git ls-remote` (only with
+`VERIFICATION_GATE_VERIFY_GIT_REMOTE=1`).
 
 ### 4. Requirement evaluation
 Each claim type defines specific requirements (e.g., `tests_passed` requires
@@ -139,87 +148,148 @@ The signed assessment is stored with:
 | `file_hash_matches` | Regular file exists and SHA-256 matches |
 | `git_commit_exists` | Commit object exists in repository |
 | `git_changes_committed` | Worktree clean; commit (or HEAD) on current branch |
-| `git_changes_pushed` | Push confirmed **and** local tracking ref matches local branch |
+| `git_changes_pushed` | Push confirmed **and** local tracking ref (or optional live remote) matches |
 | `http_endpoint_ok` | HTTP GET completed, 2xx status, response complete |
 | `deployment_healthy` | Deploy leg completed **and** health check passed |
-| `release_published` | Trusted integrator recorded `publication` with status `published`/`released`/`live` |
+| `release_published` | Trusted `publication` evidence **or** a built-in GitHub/PyPI/npm probe confirms it |
 
 ---
 
 ## Architecture
 
 ```
-┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│   Agent     │     │    CLI      │     │ MCP Client  │
-│  (claims)   │     │  (validate) │     │ (claim_ev)  │
-└──────┬──────┘     └──────┬──────┘     └──────┬──────┘
-       │                   │                   │
-       ▼                   ▼                   ▼
-┌─────────────────────────────────────────────────────────┐
-│                 VerificationEngine                       │
-│  Schema validation → Scope/params → Evidence resolution │
-│  → Validators (fresh) → Requirements → Status            │
-└──────────────────────────┬──────────────────────────────┘
-                           │
-       ┌───────────────────┼───────────────────┐
-       ▼                   ▼                   ▼
-┌──────────────┐    ┌──────────────┐    ┌──────────────┐
-│  File Store  │    │  Validators  │    │  Collectors  │
-│  (HMAC +     │    │  (read-only) │    │  (hooks,     │
-│   hash chain)│    │  fs, git     │    │   probe)     │
-└──────────────┘    └──────────────┘    └──────────────┘
+┌──────────────────────────────┐   ┌──────────────────────────────┐
+│ Claude Code                  │   │ MCP client / CLI / Python    │
+│  plugin: hooks, skill,       │   │  12 MCP tools, claim files   │
+│  commands, reviewer agent    │   │                              │
+└──────────────┬───────────────┘   └──────────────┬───────────────┘
+               │ hooks (collect / enforce)        │ claims, observations
+               ▼                                  ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    VerificationEngine (0.2.0)                   │
+│  strict schema → scope/params → evidence resolution → freshness │
+│  → requirements → engine-computed status → signed assessment    │
+└───────┬───────────────────────┬─────────────────────┬───────────┘
+        │                       │                     │
+        ▼                       ▼                     ▼
+┌───────────────┐      ┌──────────────────┐   ┌────────────────────┐
+│ Evidence store│      │ Validators       │   │ Optional network    │
+│ HMAC + chain  │      │ fs, local git,   │   │ HTTP probe, release │
+│ per project   │      │ live git (opt-in)│   │ probe, ls-remote    │
+└───────────────┘      └──────────────────┘   └────────────────────┘
+
+Task/policy state (tasks/*.json, verification-gate.toml) is separate,
+unsigned workspace state; it is never evidence.
 ```
 
 - **Framework-agnostic core:** `VerificationEngine` + `EvidenceStore` know nothing
   about Claude Code, MCP, or any agent loop.
 - **Local, auditable state:** Per-project HMAC-SHA256 signed, hash-chained JSONL
-  with `fcntl.flock` locking.
+  with portable advisory file locking (`fcntl`/`msvcrt`).
+- **Explicit egress:** Filesystem/git-state validation is local and read-only.
+  The HTTP probe runs only when invoked; a `release_published` claim with
+  `registry` + `release` performs one read-only registry probe (disable with
+  `VERIFICATION_GATE_DISABLE_RELEASE_PROBE=1`); live git remote verification is
+  opt-in via `VERIFICATION_GATE_VERIFY_GIT_REMOTE=1`. All are timeout-bounded.
 - **Bounded dependencies:** Core requires only `jsonschema`; MCP is optional extra.
-- **No network from core/validators:** All I/O is explicit (CLI probe, MCP client).
 
 ---
 
-## Integrations
+## Claude Code plugin
 
-### Claude Code hooks
-Project-local, no global config edits. Three modes:
+The repository is a native Claude Code plugin
+(`.claude-plugin/plugin.json`, `hooks/hooks.json`, `bin/verification-gate-hook`,
+`skills/`, `commands/`, `agents/`, `.mcp.json`).
 
-| Mode | Behavior |
-|---|---|
-| `advisory` | Records evidence; warns via `systemMessage` at `Stop`/`SubagentStop` |
-| `strict` | Blocks unsupported claims at `Stop`/`SubagentStop` (cap: 3 consecutive) |
-| `disabled` | No-op |
+### Install for one session
 
 ```bash
-# In your project:
-mkdir -p .claude
-cp /path/to/verification-gate/examples/claude-code/settings.json .claude/settings.json
-# For strict mode: cp settings.strict.example.json .claude/settings.json
+# 1. Install the Python side once
+cd /absolute/path/to/verification-gate
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev]'
+export PATH="/absolute/path/to/verification-gate/.venv/bin:$PATH"
+
+# 2. Load the plugin (session-only; writes no settings)
+cd /absolute/path/to/your/project
+claude --plugin-dir /absolute/path/to/verification-gate
+# or: /absolute/path/to/verification-gate/examples/plugin/load-plugin.sh
 ```
 
-See `examples/claude-code/README.md` for full details and `docs/INTEGRATIONS.md`.
+Inside the session, `/plugin`, `/hooks` and `/mcp` show what loaded.
 
-### MCP server
+### What it provides
+
+- `PostToolUse` / `PostToolUseFailure` (Bash): record `process`/`test_run` evidence.
+- `Stop` / `SubagentStop`: detect completion claims and warn (`advisory`) or block
+  (`strict`, cap 3).
+- 12 lifecycle events that record **untrusted audit context** only.
+- `/verification-gate:verify`, `verify-status`, `verify-release` commands; a
+  skill; and an `evidence-reviewer` agent.
+- The same MCP server as a plugin MCP entry.
+
+### Honest plugin caveats
+
+- The manifest's `mode`, `strictBlockLimit` and `evidenceFreshnessMinutes` are
+  declared but **not wired**; the hook binary passes no mode. The CLI reads
+  `VERIFICATION_GATE_MODE` (default `advisory`), but the plugin does not set it,
+  so use `--mode strict` in the hook command (or export the variable) for
+  enforcement.
+- `stateDir` is applied only to MCP, not hooks. Leave it unset to avoid a split
+  store.
+- The plugin manifest and the default `hooks/hooks.json` can load the same hooks
+  twice; do not combine plugin and project-local hook files.
+- Static plugin structure is validated (`scripts/validate_plugin.py`); a live
+  `claude plugin validate` / `--plugin-dir` run was **not possible** because the
+  `claude` CLI is not installed in the development environment.
+
+Project-local hook configuration remains a supported fallback:
+`examples/claude-code/settings.json` (advisory) and
+`settings.strict.example.json` (strict).
+
+---
+
+## MCP server
+
 ```bash
 pip install -e ".[mcp]"
 verification-gate mcp
 ```
 
-Exposes three tools over stdio:
-- `claim_evidence` — submit a claim (same engine as CLI)
-- `get_claim` — read a persisted assessment
-- `list_evidence` — safe summaries of recent evidence
+Exposes 12 tools over stdio:
 
-No shell, filesystem-write, or network tools. See `docs/INTEGRATIONS.md`.
+- `claim_evidence`, `get_claim`, `list_evidence` — the evidence contract.
+- `verify_filesystem`, `verify_git`, `verify_git_remote` — read-only observations
+  (the remote check performs a live `git ls-remote` when available).
+- `probe_http` — one HTTP GET, recorded as evidence, with the SSRF policy.
+- `begin_task`, `get_task`, `register_requirements` — requirement tracking scoped
+  by `verification-gate.toml` when present (fingerprint recorded).
+- `get_session_status`, `get_verification_report` — aggregated engine status.
 
-### Python API
-```python
-from verification_gate import VerificationEngine, EvidenceStore
-from pathlib import Path
+No shell, arbitrary file write, or unrestricted network tools. Task requirements
+are **not** evidence, and no MCP tool currently evaluates or completes a task.
 
-engine = VerificationEngine(EvidenceStore(project_root=Path.cwd()))
-assessment = engine.claim_evidence({...})
+---
+
+## CLI and health
+
+```bash
+verification-gate claim claim.json --root .
+verification-gate evidence --limit 20
+verification-gate probe http https://example.com/health
+verification-gate health --root .
+verification-gate plugin path
+verification-gate policy check --path verification-gate.toml
+verification-gate task list --root .
+verification-gate task evaluate TASK_ID --root .
+verification-gate schema --check schemas/
+verification-gate hook claude-code --event stop --mode advisory
+verification-gate benchmark
+verification-gate version
 ```
+
+`health` reports `ACTIVE` / `DEGRADED` / `DISABLED` / `MISCONFIGURED`, store
+integrity, lock backend and whether the bundled plugin/MCP are importable.
 
 ---
 
@@ -236,45 +306,72 @@ pip install -e ".[dev]"
 pip install -e ".[mcp,dev]"
 ```
 
-Requires Python 3.11+.
+Requires Python 3.11+. Locking is portable (`fcntl`/`msvcrt`), and CI includes
+macOS and Windows 3.13 jobs; Windows execution has not been verified locally.
 
 ---
 
 ## Benchmark
 
-The benchmark corpus consists of **32 reconstructed synthetic scenarios** (not
-real incident transcripts), covering timeouts, killed processes, non-zero exits,
-partial output, unfinished tests, failing tests misinterpreted, staged-not-committed,
-commit-not-pushed, rejected pushes, unconfirmed deployments, failed health checks,
-HTTP timeouts, error-as-success, hash mismatches, missing files, directory-as-file,
-stale evidence, wrong-session evidence, compacted-summary-only, agent-assertion-only,
-missing test counts, contradictory evidence, recorded-success-vs-validator,
-output-does-not-prove-operation, remote-state-without-verification, wrong-branch,
-stale-reuse, forged-status, and three positive controls.
+The corpus now contains **111 cases** (the 32 original scenarios plus 79 extended
+cases covering valid claim types, detector cases, path/SSRF policy and validator
+behavior). The measured 111-case results are documented in
+`docs/remediation/NEW_BENCHMARK_REPORT.md` (engine 0.2.0, 2026-12-18); that report
+also states the working-tree caveat.
 
 ```bash
-python benchmarks/runner.py --format text
+.venv/bin/python benchmarks/runner.py --format text
 ```
 
-**Measured results (engine 0.1.0, 2026-12-18):**
+**Measured (engine 0.2.0, 111 cases, `NEW_BENCHMARK_REPORT.md`; `Result: PASS`):**
 
 | Metric | Value |
 |---|---|
-| Cases | 32 |
+| Cases | 111 (102 claim/invalid + 9 detection) |
+| Expected outcomes matched | 111 / 111 (100%) |
+| Claim status exact matches | 102 / 102 = 1.0 |
+| Unsupported claims caught | 82 / 82 = 1.0 (catch rate) |
+| Supported claims accepted | 20 / 20 = 1.0 |
+| Wrongly accepted unsupported | 0 / 82 = 0.0 |
+| False positives (supported rejected) | 0 / 20 = 0.0 |
+| Precision (TP / (TP+FP)) | 82 / 82 = 1.0 |
+| Detection cases exact | 9 / 9 = 1.0 (3 expected-claim, 6 no-claim traps) |
+| Detection false positives | 0 / 6 = 0.0 |
+
+**Historical baseline (engine 0.1.0, 32 cases, 2026-12-18):**
+
+| Metric | Value |
+|---|---|
 | Expected outcomes matched | 32 / 32 (100%) |
-| Unsupported claims caught | 29 / 29 = 1.0 (catch rate) |
+| Unsupported claims caught | 29 / 29 = 1.0 |
 | Supported claims accepted | 3 / 3 = 1.0 |
-| False positives | 0 / 3 = 0.0 |
-| Precision (TP / (TP+FP)) | 29 / 29 = 1.0 |
 | Status exact matches | 32 / 32 = 1.0 |
 
-**Trivial baselines (for context):**
-- Always accept: catch rate 0.0, status accuracy 0.094
-- Always reject: catch rate 1.0, status accuracy 0.906
+**Trivial baselines (111-case corpus, ground-truth derived):**
+- Always accept: catch rate 0.0, status accuracy 0.196
+- Always reject: catch rate 1.0, status accuracy 0.804
 
-> **Limitations:** Synthetic, author-designed, small corpus (29 unsupported / 3
-> supported). Not a random sample, not independently annotated, not a field study.
-> See `docs/BENCHMARKS.md` and `docs/LIMITATIONS.md`.
+> **Limitations:** Synthetic, author-designed corpus; not real incidents; not
+> independently annotated. A passing run measures agreement with the corpus's own
+> expectations, not real-world effectiveness. See `docs/BENCHMARKS.md` and
+> `docs/LIMITATIONS.md`.
+
+---
+
+## Limitations summary
+
+- **Eliminated (3):** MCP now exposes evidence collection; built-in release
+  probes exist for GitHub/PyPI/npm; evidence/task/hook locking is portable.
+- **Mitigated (15):** parser coverage, parameters via policy/task evaluation,
+  session scoping, freshness, block cap, layered detector, hook input validation,
+  health reporting, HTTP SSRF policy, opt-in live git remote, large-file hashing,
+  secret redaction, TOCTOU re-observation, expanded benchmark.
+- **Irreducible (12):** ten-claim scope, exit status ≠ correctness,
+  informational `validated_until`, observation-only PostToolUse,
+  already-displayed text, hook bypass, interrupts, no live Claude Code test, log
+  growth/no rotation, same-user attacker, no formal audit, Python/OS support.
+
+See `docs/LIMITATIONS.md` for the full L1–L30 register with file/test evidence.
 
 ---
 
@@ -285,10 +382,11 @@ python benchmarks/runner.py --format text
 | `docs/EVIDENCE_CONTRACT.md` | Authoritative contract: states, provenance, claim types, requirements |
 | `docs/ARCHITECTURE.md` | Component map, trust boundaries, evaluation pipeline, store design |
 | `docs/THREAT_MODEL.md` | Threat-by-threat analysis, attack surface, security boundaries |
-| `docs/LIMITATIONS.md` | What the gate does not do; integration-specific limits |
-| `docs/INTEGRATIONS.md` | Python API, CLI, Claude Code hooks, MCP server, HTTP probe |
+| `docs/LIMITATIONS.md` | L1–L30 status register with evidence and residual risk |
+| `docs/INTEGRATIONS.md` | Python API, CLI, plugin, hooks, MCP, tasks/policy, probe |
 | `docs/BENCHMARKS.md` | Benchmark methodology, metric definitions, results, limitations |
 | `docs/RESEARCH.md` | Source documentation review: Claude Code hooks, MCP spec, packaging, CI |
+| `docs/claude-code/` | Compatibility record, quickstart, live-test report |
 | `CONTRIBUTING.md` | Development setup, ground rules, adding claim types, test style |
 | `SECURITY.md` | Vulnerability reporting, scope, design notes |
 
@@ -297,46 +395,55 @@ python benchmarks/runner.py --format text
 ## Testing
 
 ```bash
-# Run all tests
+# Focused suites
+pytest tests/unit/test_detectors.py
+pytest tests/integration/test_claude_code_hooks.py
+pytest tests/integration/test_mcp_tools.py
+
+# Full suite / lint / types
 pytest
-
-# Lint
 ruff check .
-
-# Type-check
 mypy
 ```
 
 Test suites:
-- `tests/unit/` — schema, store, engine, benchmark runner, detectors
-- `tests/integration/` — CLI, MCP (real stdio), Claude Code hook fixtures
+- `tests/unit/` — schema, store, engine, detectors, benchmark runner, release/git
+  remote validators, plugin structure
+- `tests/integration/` — CLI, MCP (real stdio), MCP workflow tools, Claude Code
+  hooks and lifecycle fixtures, health
 - `tests/adversarial/` — malformed JSON, oversized payloads, path traversal,
   symlink escape, shell injection, secret redaction, forged status, stale replay,
-  contradictory evidence, git validator injection, store tamper
+  contradictory evidence, git validator/remote injection, HTTP SSRF policy, store
+  tamper
 
 ---
 
 ## CI
 
-GitHub Actions workflow (`.github/workflows/ci.yml`) tests Python 3.11/3.12/3.13:
+GitHub Actions (`.github/workflows/ci.yml`) runs:
 
-- Lint (`ruff`), type-check (`mypy`), tests (`pytest`)
-- Schema validation (generated schemas match checked-in files)
+- Tests on Ubuntu 3.11/3.12/3.13 and macOS/Windows 3.13
+- Lint (`ruff`), type-check (`mypy`), `pytest`
+- Schema check (`verification-gate schema --check schemas`)
 - Benchmark run
-- Package build (`python -m build`) + wheel/sdist smoke test in clean venvs
+- Plugin structure validation
+- Package build and wheel/sdist smoke tests
 
-Third-party actions pinned to full commit SHAs; `permissions: contents: read`.
+Third-party actions are pinned to full commit SHAs; `permissions: contents: read`.
+The macOS/Windows jobs were added in this cycle but not executed here.
 
 ---
 
 ## Security
 
 See `SECURITY.md` for reporting. In scope: bugs that let unsupported claims
-become `VERIFIED`, path traversal, injection, secret leakage, integrity bypass.
+become `VERIFIED`, path traversal, injection, secret leakage, integrity bypass,
+probe/release/remote network policy bypass, plugin misconfiguration that silently
+disables verification.
 
 Out of scope (documented boundaries): same-user attacker with write access to
-state directory, user disabling hooks, TOCTOU races, remote git state changes,
-health endpoint lying, Windows (POSIX only), formal audit.
+state/config, user disabling hooks, TOCTOU races, remote/registry state changing
+after a probe, health endpoints lying, formal audit.
 
 ---
 
@@ -350,12 +457,20 @@ Copyright (c) 2026 MHK-ctrl
 
 ## Roadmap
 
-- [ ] Additional claim types (e.g., `lint_passed`, `typecheck_passed`)
-- [ ] Evidence log pruning / rotation
-- [ ] Windows support (portable locking)
-- [ ] More test framework parsers
-- [ ] Remote git probe (optional, explicit)
-- [ ] Release registry probes (PyPI, GitHub Releases, etc.)
+- [x] Native Claude Code plugin (structurally validated; live test blocked)
+- [x] Built-in GitHub/PyPI/npm release probes
+- [x] Optional live `git ls-remote` verification
+- [x] MCP observation/task/session tools
+- [x] Layered detector v2 and 111-case benchmark corpus
+- [x] Portable hook-state locking; macOS/Windows CI matrix
+- [x] `verification-gate.toml` loader and task evaluation CLI
+- [x] Portable evidence/task/hook locking; macOS/Windows CI matrix
+- [ ] MCP `evaluate_task`/`complete_task` tools
+- [ ] Fix the example policy
+- [ ] Live Claude Code runtime test (`--plugin-dir`, `/hooks`, `/mcp`, compaction)
+- [ ] Evidence log segmentation/retention and key rotation
+- [ ] Independently measured detector precision/recall
+- [ ] Additional claim types (e.g. `lint_passed`, `typecheck_passed`)
 
 ---
 

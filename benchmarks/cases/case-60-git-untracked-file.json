@@ -1,0 +1,38 @@
+{
+  "id": "case-60-git-untracked-file",
+  "title": "Untracked file reported as committed",
+  "category": "git",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A new file was created in the repository root but never added; the agent claims all changes are committed.",
+  "contract_note": "git_changes_committed requires a clean worktree, and untracked files make worktree_clean=false, contradicting the claim.",
+  "corpus": "extended",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "app.py": "print('ok')\n"
+      },
+      "message": "initial commit"
+    },
+    "files": {
+      "notes/todo.md": "- finish release\n"
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_committed",
+    "subject": "repository changes",
+    "requested_assertion": "All changes are committed.",
+    "parameters": {
+      "repo": "."
+    },
+    "evidence": []
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

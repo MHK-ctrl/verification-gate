@@ -1,0 +1,28 @@
+# Example verification-gate project policy.
+# Copy to <project>/verification-gate.toml and adjust.
+# Requirements are not evidence; the engine still needs trusted observations.
+
+schema_version = "1.0"
+
+[project]
+name = "example-service"
+
+[verification]
+mode = "advisory"
+
+[requirements]
+max_evidence_age_seconds = 600
+required_branch = "main"
+remote = "origin"
+protected_paths = ["pyproject.toml"]
+health_urls = ["https://app.example.com/health"]
+release_registries = ["pypi"]
+required_claims = [
+  { claim_type = "tests_passed", params = { command = "pytest -q" } },
+  { claim_type = "git_changes_committed", params = { repo = "." } },
+]
+
+[task_requirements]
+required_claims = [
+  { claim_type = "file_hash_matches", params = { path = "dist/example_service-1.0.0-py3-none-any.whl", sha256 = "0000000000000000000000000000000000000000000000000000000000000000" } },
+]

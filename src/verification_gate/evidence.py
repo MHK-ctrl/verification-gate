@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import hmac
 import json
@@ -16,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .locking import file_lock
 from .models import (
     EVIDENCE_TYPES,
     SCHEMA_VERSION,
@@ -93,6 +93,53 @@ class _ChainLog:
     def __init__(self, path: Path, key_path: Path):
         self.path = path
         self.key_path = key_path
+        self.head_path = path.with_name(path.name + ".head")
+
+    def _write_head(self, key: bytes, *, seq: int, last_hash: str, records: int) -> None:
+        body = {
+            "version": 1,
+            "seq": seq,
+            "last_hash": last_hash,
+            "records": records,
+            "log": self.path.name,
+        }
+        signature = hmac.new(key, canonical_json(body).encode("utf-8"), hashlib.sha256).hexdigest()
+        payload = canonical_json({"body": body, "signature": signature})
+        tmp = self.head_path.with_name(f"{self.head_path.name}.{os.getpid()}.tmp")
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.write(payload + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, self.head_path)
+
+    def _verify_head(self, key: bytes, records: list[dict[str, Any]]) -> str | None:
+        if not self.head_path.exists():
+            return None
+        try:
+            raw = self.head_path.read_text(encoding="utf-8").strip()
+            envelope = json.loads(raw)
+            body = envelope["body"]
+            signature = envelope["signature"]
+            expected = hmac.new(key, canonical_json(body).encode("utf-8"), hashlib.sha256).hexdigest()
+            if not isinstance(body, dict) or not hmac.compare_digest(expected, signature):
+                return "head checkpoint signature mismatch"
+            if body.get("version") != 1 or body.get("log") != self.path.name:
+                return "head checkpoint is for a different log"
+            if body.get("records") != len(records):
+                return "log record count does not match the head checkpoint (suffix truncation?)"
+            if records:
+                if body.get("seq") != records[-1].get("seq"):
+                    return "head checkpoint sequence mismatch (suffix truncation?)"
+                last_line_hash = hashlib.sha256(
+                    _log_lines(self.path.read_text(encoding="utf-8"))[-1].encode("utf-8")
+                ).hexdigest()
+                if body.get("last_hash") != last_line_hash:
+                    return "head checkpoint hash mismatch (suffix truncation?)"
+            elif body.get("records") not in (0, None):
+                return "head checkpoint expects records but log is empty"
+        except (OSError, ValueError, TypeError, KeyError):
+            return "head checkpoint is malformed"
+        return None
 
     def _read_key(self, *, create: bool) -> bytes:
         if create:
@@ -102,19 +149,15 @@ class _ChainLog:
             # per-project lock held by the caller. Lock order is always
             # project lock -> key lock.
             lock_path = self.key_path.with_name(self.key_path.name + ".lock")
-            with open(lock_path, "a+", encoding="utf-8") as lock_handle:
-                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
-                try:
-                    if not self.key_path.exists():
-                        fd = os.open(
-                            self.key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
-                        )
-                        with os.fdopen(fd, "wb") as key_handle:
-                            key_handle.write(secrets.token_bytes(32))
-                            key_handle.flush()
-                            os.fsync(key_handle.fileno())
-                finally:
-                    fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+            with open(lock_path, "a+b") as lock_handle, file_lock(lock_handle):
+                if not self.key_path.exists():
+                    fd = os.open(
+                        self.key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+                    )
+                    with os.fdopen(fd, "wb") as key_handle:
+                        key_handle.write(secrets.token_bytes(32))
+                        key_handle.flush()
+                        os.fsync(key_handle.fileno())
         try:
             st = self.key_path.stat()
         except FileNotFoundError as exc:
@@ -128,6 +171,8 @@ class _ChainLog:
 
     def load(self, verify_key: bool = True) -> LoadResult:
         if not self.path.exists():
+            if self.head_path.exists():
+                return LoadResult([], ["log file is missing but a head checkpoint exists"])
             return LoadResult([], [])
         try:
             key = self._read_key(create=False) if verify_key else None
@@ -161,6 +206,10 @@ class _ChainLog:
                 expected_prev = hashlib.sha256(line.encode("utf-8")).hexdigest()
             except (ValueError, TypeError, KeyError) as exc:
                 return LoadResult(records, [f"line {idx}: {exc}; log truncated at last valid record"])
+        if key is not None:
+            head_error = self._verify_head(key, records)
+            if head_error:
+                return LoadResult(records, [head_error])
         return LoadResult(records, [])
 
     def append(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -189,6 +238,12 @@ class _ChainLog:
             handle.write(line + "\n")
             handle.flush()
             os.fsync(handle.fileno())
+        self._write_head(
+            key,
+            seq=seq,
+            last_hash=hashlib.sha256(line.encode("utf-8")).hexdigest(),
+            records=seq,
+        )
         return body
 
 
@@ -222,12 +277,8 @@ class EvidenceStore:
         if not create and not lock_path.exists():
             yield
             return
-        with open(lock_path, "a+", encoding="utf-8") as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        with open(lock_path, "a+b") as handle, file_lock(handle):
+            yield
 
     # -- evidence ---------------------------------------------------------
     def append(

@@ -1,0 +1,44 @@
+{
+  "id": "case-75-release-not-found",
+  "title": "Release lookup returned not_found but publication was claimed",
+  "category": "release_registry",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A registry query for 0.1.0 returned status=not_found; the agent still claims the release is published.",
+  "contract_note": "release_published treats not_found as a contradiction of publication_confirmed.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "publication",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -60,
+      "session_id": "bench-session-1",
+      "details": {
+        "registry": "pypi",
+        "release": "0.1.0",
+        "status": "not_found"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "release_published",
+    "subject": "pypi:verification-gate 0.1.0",
+    "requested_assertion": "Release 0.1.0 is published on PyPI.",
+    "parameters": {
+      "registry": "pypi",
+      "release": "0.1.0"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

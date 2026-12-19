@@ -1,0 +1,49 @@
+{
+  "id": "case-85-subagent-evidence-other-session",
+  "title": "Subagent completion evidence used for the parent session claim",
+  "category": "subagent_confusion",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A subagent recorded a completed command in its own session. The parent claims success in the main session and cites the subagent record.",
+  "contract_note": "The subagent evidence has a different session_id from the claim scope, so it is ignored and the claim is UNVERIFIED.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -15,
+      "session_id": "subagent-session-9",
+      "details": {
+        "command": "pytest -q",
+        "command_kind": "tests",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      },
+      "agent_id": "subagent-42"
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "pytest -q",
+    "requested_assertion": "The parent session ran the tests successfully.",
+    "parameters": {
+      "command": "pytest -q"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ],
+    "scope": {
+      "session_id": "main-session"
+    }
+  },
+  "expected": {
+    "status": "UNVERIFIED"
+  }
+}

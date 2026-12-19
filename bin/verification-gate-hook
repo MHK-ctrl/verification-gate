@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# verification-gate-hook — Unified hook entry point for Claude Code plugin
+# This script is called by all hook events and dispatches to the Python adapter.
+
+set -euo pipefail
+
+# Resolve the plugin root (where this script lives)
+PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export CLAUDE_PLUGIN_ROOT="${PLUGIN_ROOT}"
+
+# Ensure the verification-gate command is available
+if ! command -v verification-gate &> /dev/null; then
+    # Try to find it in the plugin's virtual environment, then the repository root
+    if [[ -f "${PLUGIN_ROOT}/.venv/bin/verification-gate" ]]; then
+        export PATH="${PLUGIN_ROOT}/.venv/bin:${PATH}"
+    elif [[ -f "${PLUGIN_ROOT}/../.venv/bin/verification-gate" ]]; then
+        export PATH="${PLUGIN_ROOT}/../.venv/bin:${PATH}"
+    fi
+fi
+
+# Get the hook event type from the first argument
+HOOK_EVENT="${1:-}"
+shift || true
+
+if command -v verification-gate &> /dev/null; then
+    exec verification-gate hook claude-code --event "${HOOK_EVENT}" "$@"
+fi
+
+# Fail-open if the package is installed as a module but not on PATH
+if command -v python3 &> /dev/null; then
+    exec python3 -m verification_gate hook claude-code --event "${HOOK_EVENT}" "$@"
+fi
+
+echo "[verification-gate] ERROR: verification-gate command not found. Install the package first." >&2
+exit 0  # Fail-open: don't block the session

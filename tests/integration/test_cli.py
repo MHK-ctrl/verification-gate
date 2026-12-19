@@ -212,12 +212,12 @@ def probe_server() -> Iterator[SimpleNamespace]:
 def test_version_and_usage(workspace: SimpleNamespace) -> None:
     proc = run_cli("version", cwd=workspace.tmp, state_dir=workspace.state)
     assert proc.returncode == 0
-    assert proc.stdout.decode("utf-8") == "verification-gate 0.1.0 (engine 0.1.0, schema 1.0)\n"
+    assert proc.stdout.decode("utf-8") == "verification-gate 0.2.0 (engine 0.2.0, schema 1.0)\n"
     assert proc.stderr == b""
 
     proc = run_cli("--version", cwd=workspace.tmp, state_dir=workspace.state)
     assert proc.returncode == 0
-    assert "verification-gate 0.1.0" in proc.stdout.decode("utf-8")
+    assert "verification-gate 0.2.0" in proc.stdout.decode("utf-8")
 
     proc = run_cli(cwd=workspace.tmp, state_dir=workspace.state)
     assert proc.returncode == 2
@@ -674,6 +674,7 @@ def test_probe_http_200_records_evidence_and_verifies_claim(
         *base,
         cwd=workspace.tmp,
         state_dir=workspace.state,
+        env_extra={"VERIFICATION_GATE_ALLOW_PRIVATE": "1"},
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stderr == b""
@@ -704,6 +705,7 @@ def test_probe_http_200_records_evidence_and_verifies_claim(
         *base,
         cwd=workspace.tmp,
         state_dir=workspace.state,
+        env_extra={"VERIFICATION_GATE_ALLOW_PRIVATE": "1"},
     )
     assert proc.returncode == 0
     data = out_json(proc)
@@ -731,7 +733,15 @@ def test_probe_http_non_2xx_and_redirect_is_not_followed(
     base = ("--state-dir", str(workspace.state), "--root", str(workspace.project))
     for path, code, body in (("/notfound", 404, b"nope"), ("/error", 500, b"boom")):
         url = probe_server.base_url + path
-        proc = run_cli("probe", "http", url, *base, cwd=workspace.tmp, state_dir=workspace.state)
+        proc = run_cli(
+            "probe",
+            "http",
+            url,
+            *base,
+            cwd=workspace.tmp,
+            state_dir=workspace.state,
+            env_extra={"VERIFICATION_GATE_ALLOW_PRIVATE": "1"},
+        )
         assert proc.returncode == 0, proc.stderr
         details = out_json(proc)["details"]
         assert details["status_code"] == code
@@ -743,7 +753,15 @@ def test_probe_http_non_2xx_and_redirect_is_not_followed(
         assert details["body_sha256"] == hashlib.sha256(body).hexdigest()
 
     url = probe_server.base_url + "/redirect"
-    proc = run_cli("probe", "http", url, *base, cwd=workspace.tmp, state_dir=workspace.state)
+    proc = run_cli(
+            "probe",
+            "http",
+            url,
+            *base,
+            cwd=workspace.tmp,
+            state_dir=workspace.state,
+            env_extra={"VERIFICATION_GATE_ALLOW_PRIVATE": "1"},
+        )
     assert proc.returncode == 0, proc.stderr
     record = out_json(proc)
     details = record["details"]
@@ -776,6 +794,7 @@ def test_probe_http_response_cap_timeout_and_refused(
         *base,
         cwd=workspace.tmp,
         state_dir=workspace.state,
+        env_extra={"VERIFICATION_GATE_ALLOW_PRIVATE": "1"},
     )
     assert proc.returncode == 0, proc.stderr
     details = out_json(proc)["details"]
@@ -798,6 +817,7 @@ def test_probe_http_response_cap_timeout_and_refused(
         *base,
         cwd=workspace.tmp,
         state_dir=workspace.state,
+        env_extra={"VERIFICATION_GATE_ALLOW_PRIVATE": "1"},
     )
     elapsed = time.monotonic() - started
     assert proc.returncode == 0, proc.stderr
@@ -861,6 +881,7 @@ def test_probe_http_invalid_inputs_exit_2(workspace: SimpleNamespace) -> None:
             *base,
             cwd=workspace.tmp,
             state_dir=workspace.state,
+            env_extra={"VERIFICATION_GATE_ALLOW_PRIVATE": "1"},
         )
         assert proc.returncode == 2, timeout
         assert proc.stdout == b"", timeout
@@ -876,6 +897,7 @@ def test_probe_http_invalid_inputs_exit_2(workspace: SimpleNamespace) -> None:
         "5",
         cwd=workspace.tmp,
         state_dir=workspace.state,
+        env_extra={"VERIFICATION_GATE_ALLOW_PRIVATE": "1"},
     )
     assert proc.returncode == 2
     assert proc.stdout == b""
@@ -955,7 +977,7 @@ def test_benchmark_json_report_and_output_flag(workspace: SimpleNamespace) -> No
     )
     assert proc.returncode == 0, proc.stderr.decode("utf-8", errors="replace")[-2000:]
     report = json.loads(proc.stdout)
-    assert report["engine_version"] == "0.1.0"
+    assert report["engine_version"] == "0.2.0"
     assert report["counts"]["total"] > 0
     assert report["counts"]["failed"] == 0
     assert report["counts"]["passed"] == report["counts"]["total"]

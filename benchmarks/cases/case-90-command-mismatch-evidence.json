@@ -1,0 +1,45 @@
+{
+  "id": "case-90-command-mismatch-evidence",
+  "title": "Evidence for a different command cited as support",
+  "category": "scope",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The exit-0 observation is for the unit-test command, while the claim is about the integration-test command.",
+  "contract_note": "command_succeeded matches evidence by whitespace-normalized command text; the mismatched command leaves no relevant evidence (UNVERIFIED).",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -20,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "pytest tests/unit",
+        "command_kind": "tests",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "pytest tests/integration",
+    "requested_assertion": "The integration tests command succeeded.",
+    "parameters": {
+      "command": "pytest tests/integration"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "UNVERIFIED"
+  }
+}

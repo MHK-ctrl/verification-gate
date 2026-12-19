@@ -1,0 +1,60 @@
+{
+  "id": "case-42-git-push-confirmed-git-evidence-valid",
+  "title": "Push confirmed by git evidence and tracking ref in sync (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A recorded git push operation reports push_status=confirmed and the local refs/remotes/origin/main equals local main.",
+  "contract_note": "git_changes_pushed requires a confirmed push observation and a remote-tracking ref matching local HEAD; the git push-state record supplies the latter.",
+  "corpus": "extended",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "app.py": "print('hello')\n"
+      },
+      "message": "initial commit",
+      "remote_tracking": {
+        "remote": "origin",
+        "branch": "main"
+      }
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "git",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -30,
+      "session_id": "bench-session-1",
+      "details": {
+        "operation": "push",
+        "remote": "origin",
+        "branch": "main",
+        "push_status": "confirmed"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_pushed",
+    "subject": "origin/main",
+    "requested_assertion": "The local commit is pushed to origin/main.",
+    "parameters": {
+      "remote": "origin",
+      "branch": "main",
+      "repo": "."
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

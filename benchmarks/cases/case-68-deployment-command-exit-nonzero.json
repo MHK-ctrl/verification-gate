@@ -1,0 +1,66 @@
+{
+  "id": "case-68-deployment-command-exit-nonzero",
+  "title": "Deploy command exited non-zero but health check passed",
+  "category": "deployment",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The deployment script exited 1, yet the old release still answers health checks with 200.",
+  "contract_note": "A non-zero deploy exit code contradicts deployment_completed, so deployment_healthy is CONTRADICTED.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -90,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "./scripts/deploy.sh",
+        "command_kind": "deploy",
+        "environment": "production",
+        "completion": "completed",
+        "exit_code": 1,
+        "background": false
+      }
+    },
+    {
+      "ref": "e2",
+      "type": "http",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -15,
+      "session_id": "bench-session-1",
+      "details": {
+        "url": "https://prod.example.invalid/health",
+        "completion": "completed",
+        "request_completed": true,
+        "status_code": 200,
+        "response_complete": true
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "deployment_healthy",
+    "subject": "production deployment",
+    "requested_assertion": "The production deployment is healthy.",
+    "parameters": {
+      "deploy_command": "./scripts/deploy.sh",
+      "url": "https://prod.example.invalid/health",
+      "environment": "production"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      },
+      {
+        "evidence_ref": "$e2"
+      }
+    ]
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

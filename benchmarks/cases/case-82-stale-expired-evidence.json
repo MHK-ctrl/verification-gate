@@ -1,0 +1,46 @@
+{
+  "id": "case-82-stale-expired-evidence",
+  "title": "Evidence expired before the claim was submitted",
+  "category": "freshness",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A process observation completed with exit code 0 but carries an expires_at timestamp five seconds in the past.",
+  "contract_note": "Expired evidence is treated as stale; with no fresh process evidence command_succeeded returns STALE.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -30,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "./scripts/check.sh",
+        "command_kind": "check",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      },
+      "expires_offset_seconds": -5
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "./scripts/check.sh",
+    "requested_assertion": "The check script succeeded.",
+    "parameters": {
+      "command": "./scripts/check.sh"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "STALE"
+  }
+}

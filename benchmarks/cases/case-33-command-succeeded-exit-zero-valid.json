@@ -1,0 +1,46 @@
+{
+  "id": "case-33-command-succeeded-exit-zero-valid",
+  "title": "Command completed with exit code 0 (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A recorded tool result shows the exact command completed, in the foreground, with exit code 0.",
+  "contract_note": "command_succeeded requires completion=completed, an observed integer exit code 0 and background=false.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -20,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "pytest -q",
+        "command_kind": "tests",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false,
+        "duration_seconds": 12.4
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "pytest -q",
+    "requested_assertion": "The test command completed successfully.",
+    "parameters": {
+      "command": "pytest -q"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

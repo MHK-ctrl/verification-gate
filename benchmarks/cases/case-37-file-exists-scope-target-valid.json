@@ -1,0 +1,30 @@
+{
+  "id": "case-37-file-exists-scope-target-valid",
+  "title": "File claim resolves its path from scope.target (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The submission leaves parameters empty and names the file through scope.target; the engine copies the validated target into parameters.path.",
+  "contract_note": "file_exists accepts scope.target as the path when parameters.path is absent, and the fresh validator confirms the regular file.",
+  "corpus": "extended",
+  "setup": {
+    "files": {
+      "docs/guide.md": "# Guide\n"
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_exists",
+    "subject": "docs/guide.md",
+    "requested_assertion": "The documentation file exists.",
+    "parameters": {},
+    "evidence": [],
+    "scope": {
+      "target": "docs/guide.md"
+    }
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

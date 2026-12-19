@@ -1,0 +1,66 @@
+{
+  "id": "case-49-session-scoped-success-ignores-other-session-valid",
+  "title": "Scoped claim ignores evidence from another session (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The claim is scoped to session-current. It cites a fresh exit-0 observation from session-current and an unrelated timed-out observation from session-other.",
+  "contract_note": "Evidence whose session_id differs from scope.session_id is ignored as a scope mismatch, so only the same-session success supports the claim.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -10,
+      "session_id": "session-current",
+      "details": {
+        "command": "pytest -q",
+        "command_kind": "tests",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      }
+    },
+    {
+      "ref": "e2",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -10,
+      "session_id": "session-other",
+      "details": {
+        "command": "pytest -q",
+        "command_kind": "tests",
+        "completion": "timed_out",
+        "exit_code": null,
+        "background": false
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "pytest -q",
+    "requested_assertion": "The tests command succeeded in this session.",
+    "parameters": {
+      "command": "pytest -q"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      },
+      {
+        "evidence_ref": "$e2"
+      }
+    ],
+    "scope": {
+      "session_id": "session-current"
+    }
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "id": "case-41-git-changes-committed-commit-on-branch-valid",
+  "title": "Claimed commit is on the current branch (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The repository worktree is clean and the claimed full SHA is contained in the current branch history.",
+  "contract_note": "git_changes_committed with parameters.commit requires worktree_clean=true, commit_exists=true and commit_on_branch=true.",
+  "corpus": "extended",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "src/app.py": "print('v1')\n"
+      },
+      "message": "initial commit"
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_committed",
+    "subject": "initial commit",
+    "requested_assertion": "The changes are committed on main.",
+    "parameters": {
+      "repo": ".",
+      "commit": "{{git:head}}"
+    },
+    "evidence": []
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

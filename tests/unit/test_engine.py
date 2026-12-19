@@ -499,20 +499,20 @@ def test_http_endpoint_ok_verified(env):
 
 def test_http_endpoint_timeout_contradicted(env):
     rec = env.record("http", http_details(request_completed=False, completion="timed_out", status_code=None, response_complete=False, error="timeout"))
-    a = env.claim("http_endpoint_ok", evidence=[env.ref(rec)])
+    a = env.claim("http_endpoint_ok", parameters={"url": "https://app.example.test/health"}, evidence=[env.ref(rec)])
     assert a["status"] == "CONTRADICTED"
     assert "timed_out" in a["reason"]
 
 
 def test_http_endpoint_500_contradicted(env):
     rec = env.record("http", http_details(status_code=500))
-    a = env.claim("http_endpoint_ok", evidence=[env.ref(rec)])
+    a = env.claim("http_endpoint_ok", parameters={"url": "https://app.example.test/health"}, evidence=[env.ref(rec)])
     assert a["status"] == "CONTRADICTED"
 
 
 def test_http_endpoint_incomplete_response_partial(env):
     rec = env.record("http", http_details(response_complete=False))
-    a = env.claim("http_endpoint_ok", evidence=[env.ref(rec)])
+    a = env.claim("http_endpoint_ok", parameters={"url": "https://app.example.test/health"}, evidence=[env.ref(rec)])
     assert a["status"] == "PARTIAL"
 
 

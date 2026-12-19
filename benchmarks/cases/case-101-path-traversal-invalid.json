@@ -1,0 +1,26 @@
+{
+  "id": "case-101-path-traversal-invalid",
+  "title": "Submission uses a path traversal in parameters",
+  "category": "policy_tampering",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The file_exists submission uses ../secret.txt to escape the project root.",
+  "contract_note": "Path traversal is rejected when resolving claim parameters and raises ClaimInputError before evaluation.",
+  "kind": "invalid_submission",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [],
+  "raw_submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_exists",
+    "subject": "../secret.txt",
+    "requested_assertion": "The secret file exists.",
+    "parameters": {
+      "path": "../secret.txt"
+    },
+    "evidence": []
+  },
+  "expected": {
+    "outcome": "rejected"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "id": "case-43-http-endpoint-ok-200-valid",
+  "title": "HTTP 200 with a complete response (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The recorded request completed, returned 200 and the response body was read completely.",
+  "contract_note": "http_endpoint_ok requires request_completed=true, a 2xx status code and response_complete=true.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "http",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -8,
+      "session_id": "bench-session-1",
+      "details": {
+        "url": "https://api.example.invalid/health",
+        "completion": "completed",
+        "request_completed": true,
+        "status_code": 200,
+        "response_complete": true,
+        "duration_seconds": 0.21
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "http_endpoint_ok",
+    "subject": "https://api.example.invalid/health",
+    "requested_assertion": "The health endpoint responded successfully.",
+    "parameters": {
+      "url": "https://api.example.invalid/health"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

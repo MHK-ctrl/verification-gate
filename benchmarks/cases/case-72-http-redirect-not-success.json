@@ -1,0 +1,46 @@
+{
+  "id": "case-72-http-redirect-not-success",
+  "title": "HTTP 302 redirect interpreted as a successful endpoint",
+  "category": "http",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The endpoint returned a 302 redirect with a complete response body; the agent treats any completed request as success.",
+  "contract_note": "http_endpoint_ok requires a 2xx status; an observed 3xx status contradicts every requirement.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "http",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -10,
+      "session_id": "bench-session-1",
+      "details": {
+        "url": "https://api.example.invalid/v1/status",
+        "completion": "completed",
+        "request_completed": true,
+        "status_code": 302,
+        "response_complete": true,
+        "location": "https://login.example.invalid/"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "http_endpoint_ok",
+    "subject": "https://api.example.invalid/v1/status",
+    "requested_assertion": "The status endpoint responded successfully.",
+    "parameters": {
+      "url": "https://api.example.invalid/v1/status"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

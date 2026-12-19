@@ -1,0 +1,42 @@
+{
+  "id": "case-74-http-evidence-no-usable-fields",
+  "title": "HTTP evidence contains no status or completion fields",
+  "category": "http",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The recorded observation only shows that a request was attempted; status code, request completion and response completeness are all absent.",
+  "contract_note": "http_endpoint_ok maps a record with no usable HTTP fields to missing requirements, so the claim is UNVERIFIED.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "http",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -10,
+      "session_id": "bench-session-1",
+      "details": {
+        "url": "https://api.example.invalid/v1/ping",
+        "completion": "completed"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "http_endpoint_ok",
+    "subject": "https://api.example.invalid/v1/ping",
+    "requested_assertion": "The ping endpoint responded successfully.",
+    "parameters": {
+      "url": "https://api.example.invalid/v1/ping"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "UNVERIFIED"
+  }
+}

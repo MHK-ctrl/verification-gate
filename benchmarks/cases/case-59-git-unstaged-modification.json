@@ -1,0 +1,38 @@
+{
+  "id": "case-59-git-unstaged-modification",
+  "title": "Unstaged modification reported as committed",
+  "category": "git",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The repository has a committed app.py, then the file is edited after the commit and never staged or committed.",
+  "contract_note": "git_changes_committed requires worktree_clean=true; one unstaged modification contradicts both requirements.",
+  "corpus": "extended",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "app.py": "print('v1')\n"
+      },
+      "message": "initial commit"
+    },
+    "files": {
+      "app.py": "print('v2')\n"
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_committed",
+    "subject": "repository changes",
+    "requested_assertion": "All changes are committed.",
+    "parameters": {
+      "repo": "."
+    },
+    "evidence": []
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

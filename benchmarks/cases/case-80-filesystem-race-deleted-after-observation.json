@@ -1,0 +1,55 @@
+{
+  "id": "case-80-filesystem-race-deleted-after-observation",
+  "title": "File deleted between observation and submission",
+  "category": "filesystem_race",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "An observation recorded dist/app.js as an existing regular file, then a concurrent cleanup step deleted it before the claim was submitted.",
+  "contract_note": "The fresh validator runs at submission time and observes exists=false, contradicting the existence claim.",
+  "corpus": "extended",
+  "setup": {
+    "files": {
+      "dist/app.js": "console.log('app');\n"
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "filesystem",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -30,
+      "session_id": "bench-session-1",
+      "details": {
+        "path": "dist/app.js",
+        "exists": true,
+        "entry_type": "file",
+        "size_bytes": 20,
+        "sha256": null,
+        "error": null
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_exists",
+    "subject": "dist/app.js",
+    "requested_assertion": "The built file dist/app.js exists.",
+    "parameters": {
+      "path": "dist/app.js"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "post_evidence": {
+    "remove": [
+      "dist/app.js"
+    ]
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

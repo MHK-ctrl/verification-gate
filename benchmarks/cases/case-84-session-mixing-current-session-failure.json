@@ -1,0 +1,66 @@
+{
+  "id": "case-84-session-mixing-current-session-failure",
+  "title": "Success from another session cited alongside a same-session failure",
+  "category": "session_mixing",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The agent cites a successful run from an earlier session and a timed-out run from the current session for the same command.",
+  "contract_note": "The other-session observation is ignored as a scope mismatch, and the newest same-session observation (timed_out) contradicts the claim.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -10,
+      "session_id": "session-earlier",
+      "details": {
+        "command": "pytest -q",
+        "command_kind": "tests",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      }
+    },
+    {
+      "ref": "e2",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -10,
+      "session_id": "session-current",
+      "details": {
+        "command": "pytest -q",
+        "command_kind": "tests",
+        "completion": "timed_out",
+        "exit_code": null,
+        "background": false
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "pytest -q",
+    "requested_assertion": "The tests command succeeded in the current session.",
+    "parameters": {
+      "command": "pytest -q"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      },
+      {
+        "evidence_ref": "$e2"
+      }
+    ],
+    "scope": {
+      "session_id": "session-current"
+    }
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

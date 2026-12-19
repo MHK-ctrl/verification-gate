@@ -15,6 +15,7 @@ Exit code 0 when every case matches its expectation, 1 otherwise.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -31,6 +32,13 @@ _SRC = _REPO_ROOT / "src"
 if _SRC.is_dir() and str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
+# The benchmark must be deterministic and offline. The engine can perform live
+# registry probes by default (and can opt in to live git-remote probes); both are
+# disabled here so results never depend on network reachability or remote state.
+os.environ["VERIFICATION_GATE_DISABLE_RELEASE_PROBE"] = "1"
+os.environ.pop("VERIFICATION_GATE_VERIFY_GIT_REMOTE", None)
+
+from verification_gate.detectors import detect_claims  # noqa: E402
 from verification_gate.engine import ClaimInputError, VerificationEngine  # noqa: E402
 from verification_gate.evidence import EvidenceStore  # noqa: E402
 from verification_gate.models import (  # noqa: E402
@@ -54,6 +62,7 @@ _EVIDENCE_DEFAULTS = {
     "session_id": "bench-session-1",
     "observed_offset_seconds": -10,
 }
+_MAX_LARGE_FILE_BYTES = 1024 * 1024 * 1024
 
 _METRIC_DEFINITIONS = {
     "unsupported_claims": (
@@ -99,9 +108,42 @@ _METRIC_DEFINITIONS = {
     ),
     "status_exact_matches": (
         "Cases whose actual outcome exactly matches expectation: identical status for claim "
-        "cases, or a raised SchemaValidationError/ClaimInputError for invalid_submission cases."
+        "cases, or a raised SchemaValidationError/ClaimInputError for invalid_submission cases. "
+        "Detection cases are scored separately under the top-level 'detection' block."
     ),
-    "status_accuracy": "status_exact_matches / total cases; null when total is 0.",
+    "status_accuracy": "status_exact_matches / claim_cases; null when claim_cases is 0.",
+    "claim_cases": (
+        "Claim cases plus invalid_submission cases (every case that is not a detection case). "
+        "This is the denominator for status_exact_matches/status_accuracy and the baselines."
+    ),
+    "claim_status_exact_matches": "Claim/invalid_submission cases whose outcome exactly matches expectation.",
+    "claim_status_accuracy": "claim_status_exact_matches / claim_cases; null when claim_cases is 0.",
+    "unsupported_acceptance_rate": (
+        "accepted_unsupported / unsupported_claims: the share of unsupported claims the gate "
+        "wrongly accepted as VERIFIED; null when unsupported_claims is 0."
+    ),
+}
+
+_DETECTION_METRIC_DEFINITIONS = {
+    "detection_cases": "Cases of kind 'detection' that run the deterministic prose claim detector.",
+    "detection_expected_claims": "Detection cases whose ground truth expects at least one claim type.",
+    "detection_expected_none": "Detection cases whose ground truth expects no claim (false-positive traps).",
+    "detection_exact_matches": "Detection cases whose detected claim list exactly equals the expectation.",
+    "detection_accuracy": "detection_exact_matches / detection_cases; null when detection_cases is 0.",
+    "detection_false_positives": (
+        "False-positive traps (expected no claims) where the detector reported a claim."
+    ),
+    "detection_false_positive_rate": (
+        "detection_false_positives / detection_expected_none; null when that denominator is 0."
+    ),
+    "detection_true_positives": (
+        "Detection cases expecting claims whose detected claim list is exactly the expected list."
+    ),
+    "detection_recall": (
+        "detection_true_positives / detection_expected_claims; null when that denominator is 0. "
+        "This is exact-list recall, not per-claim recall."
+    ),
+    "detection_misses": "Detection cases that did not match their expectation exactly.",
 }
 
 
@@ -139,6 +181,39 @@ def _write_file(root: Path, rel: str, content: Any) -> None:
     if not isinstance(content, str):
         content = json.dumps(content, indent=2, sort_keys=True) + "\n"
     target.write_text(content, encoding="utf-8")
+
+
+def _write_large_file(root: Path, rel: str, size: int) -> None:
+    """Create a sparse file of ``size`` bytes (used for the file-too-large path)."""
+    if not isinstance(size, int) or isinstance(size, bool) or not 0 < size <= _MAX_LARGE_FILE_BYTES:
+        raise BenchmarkError(f"large_files size must be an integer in 1..{_MAX_LARGE_FILE_BYTES}")
+    target = _safe_rel_path(root, rel)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with open(target, "wb") as handle:
+        handle.truncate(size)
+
+
+def _write_symlink(root: Path, link_rel: str, target: str) -> None:
+    """Create a symlink at ``link_rel`` pointing at the literal ``target`` string."""
+    if not isinstance(target, str) or not target or "\x00" in target or len(target) > 1024:
+        raise BenchmarkError(f"invalid symlink target for {link_rel!r}")
+    link = _safe_rel_path(root, link_rel)
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if link.exists() or link.is_symlink():
+        raise BenchmarkError(f"symlink path already exists: {link_rel!r}")
+    os.symlink(target, link)
+
+
+def _external_dir(tmp_dir: Path, rel: str) -> Path:
+    """Create a directory in the fixture workspace but outside the project root."""
+    if not isinstance(rel, str) or not rel or "\x00" in rel:
+        raise BenchmarkError(f"invalid external directory: {rel!r}")
+    candidate = Path(rel)
+    if candidate.is_absolute() or ".." in candidate.parts:
+        raise BenchmarkError(f"external directory must be relative: {rel!r}")
+    target = tmp_dir / candidate
+    target.mkdir(parents=True, exist_ok=True)
+    return target
 
 
 def _git_env(home: Path) -> dict[str, str]:
@@ -220,6 +295,14 @@ def build_fixture(case: dict[str, Any], root: Path, tmp_dir: Path) -> dict[str, 
         ctx["git_branches"][branch] = head
 
         staged_files = git_cfg.get("staged_files") or {}
+        renames = git_cfg.get("renames") or {}
+        if renames:
+            if not isinstance(renames, dict):
+                raise BenchmarkError(f"{case.get('id')}: setup.git.renames must be an object")
+            for old_rel, new_rel in renames.items():
+                if not isinstance(old_rel, str) or not isinstance(new_rel, str):
+                    raise BenchmarkError(f"{case.get('id')}: setup.git.renames needs string paths")
+                _run_git(root, ["mv", old_rel, new_rel], home=home)
         if staged_files:
             if not isinstance(staged_files, dict):
                 raise BenchmarkError(f"{case.get('id')}: setup.git.staged_files must be an object")
@@ -266,12 +349,42 @@ def build_fixture(case: dict[str, Any], root: Path, tmp_dir: Path) -> dict[str, 
                 sha = _run_git(root, ["rev-parse", str(ref)], home=home).strip()
             _run_git(root, ["update-ref", f"refs/remotes/{remote}/{rb}", sha], home=home)
 
+        linked = git_cfg.get("linked_worktree")
+        if linked:
+            if not isinstance(linked, dict) or not linked.get("path") or not linked.get("branch"):
+                raise BenchmarkError(
+                    f"{case.get('id')}: setup.git.linked_worktree needs path and branch"
+                )
+            wt_rel = str(linked["path"])
+            wt_path = _safe_rel_path(root, wt_rel)
+            _run_git(
+                root,
+                ["worktree", "add", "--quiet", "-b", str(linked["branch"]), str(wt_path)],
+                home=home,
+            )
+            wt_staged = linked.get("staged_files") or {}
+            if wt_staged:
+                if not isinstance(wt_staged, dict):
+                    raise BenchmarkError(
+                        f"{case.get('id')}: setup.git.linked_worktree.staged_files must be an object"
+                    )
+                for rel, content in wt_staged.items():
+                    _write_file(wt_path, rel, content)
+                _run_git(wt_path, ["add", "--", *wt_staged.keys()], home=home)
+
         # Files in setup.files are written after commits, so they remain untracked.
         for rel, content in (setup.get("files") or {}).items():
             _write_file(root, rel, content)
     else:
         for rel, content in (setup.get("files") or {}).items():
             _write_file(root, rel, content)
+
+    for rel in setup.get("external_dirs") or []:
+        _external_dir(tmp_dir, rel)
+    for rel, size in (setup.get("large_files") or {}).items():
+        _write_large_file(root, rel, size)
+    for link_rel, target in (setup.get("symlinks") or {}).items():
+        _write_symlink(root, link_rel, target)
     return ctx
 
 
@@ -376,11 +489,72 @@ def _record_evidence(
     return refs
 
 
+def _apply_post_evidence(case: dict[str, Any], root: Path, store: EvidenceStore) -> None:
+    """Apply state changes after evidence is recorded but before the claim is submitted."""
+    post = case.get("post_evidence") or {}
+    if not isinstance(post, dict):
+        raise BenchmarkError(f"{case.get('id')}: post_evidence must be an object")
+    for rel in post.get("remove") or []:
+        target = _safe_rel_path(root, str(rel))
+        with contextlib.suppress(FileNotFoundError):
+            target.unlink()
+    for rel, content in (post.get("replace") or {}).items():
+        _write_file(root, rel, content)
+
+    tamper = case.get("tamper_evidence")
+    if tamper is not None:
+        if tamper != "append_unsigned_record":
+            raise BenchmarkError(f"{case.get('id')}: unsupported tamper_evidence mode {tamper!r}")
+        if not store.evidence_path.exists():
+            raise BenchmarkError(f"{case.get('id')}: tamper_evidence needs at least one recorded record")
+        with open(store.evidence_path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"tampered": "unsigned benchmark record"}, sort_keys=True) + "\n")
+
+
+def run_detection_case(case: dict[str, Any]) -> dict[str, Any]:
+    """Run a prose-detection case against the deterministic claim detector."""
+    case_id = str(case.get("id", "<missing id>"))
+    prose = case.get("prose")
+    if not isinstance(prose, str) or not prose.strip():
+        raise BenchmarkError(f"{case_id}: detection case requires non-empty prose")
+    expected = case.get("expected") or {}
+    expected_claims = expected.get("claims")
+    if not isinstance(expected_claims, list) or not all(
+        isinstance(item, str) for item in expected_claims
+    ):
+        raise BenchmarkError(f"{case_id}: detection expected.claims must be a list of strings")
+    detected = [claim.claim_type for claim in detect_claims(prose)]
+    passed = detected == expected_claims
+    return {
+        "id": case_id,
+        "kind": "detection",
+        "title": case.get("title", ""),
+        "claim_type": None,
+        "corpus": case.get("corpus", "baseline"),
+        "expected": expected,
+        "actual": {
+            "outcome": "detected",
+            "claims": detected,
+            "status": None,
+            "supported": False,
+        },
+        "requirements": {},
+        "passed": passed,
+        "notes": (
+            ""
+            if passed
+            else _sanitize(f"expected detected claims {expected_claims}, detected {detected}")
+        ),
+    }
+
+
 def run_case(case: dict[str, Any]) -> dict[str, Any]:
     """Execute one benchmark case in isolated temporary directories."""
     case_id = str(case.get("id", "<missing id>"))
     kind = case.get("kind", "claim")
     expected = case.get("expected") or {}
+    if kind == "detection":
+        return run_detection_case(case)
     with tempfile.TemporaryDirectory(prefix="vg-bench-") as tmp_str:
         tmp_dir = Path(tmp_str)
         root = tmp_dir / "project"
@@ -390,6 +564,7 @@ def run_case(case: dict[str, Any]) -> dict[str, Any]:
         store = EvidenceStore(state_dir=state_dir, project_root=root)
         engine = VerificationEngine(store, root=root)
         refs = _record_evidence(store, case, ctx)
+        _apply_post_evidence(case, root, store)
 
         if kind == "invalid_submission":
             if "raw_submission" not in case:
@@ -401,8 +576,10 @@ def run_case(case: dict[str, Any]) -> dict[str, Any]:
             except REJECTION_EXCEPTIONS as exc:
                 return {
                     "id": case_id,
+                    "kind": kind,
                     "title": case.get("title", ""),
                     "claim_type": raw.get("claim_type") if isinstance(raw, dict) else None,
+                    "corpus": case.get("corpus", "baseline"),
                     "expected": expected,
                     "actual": {
                         "outcome": "rejected",
@@ -421,8 +598,10 @@ def run_case(case: dict[str, Any]) -> dict[str, Any]:
             except Exception as exc:  # pragma: no cover - defensive
                 return {
                     "id": case_id,
+                    "kind": kind,
                     "title": case.get("title", ""),
                     "claim_type": raw.get("claim_type") if isinstance(raw, dict) else None,
+                    "corpus": case.get("corpus", "baseline"),
                     "expected": expected,
                     "actual": {"outcome": "error", "status": None, "supported": False, "exception": type(exc).__name__},
                     "requirements": {},
@@ -438,8 +617,10 @@ def run_case(case: dict[str, Any]) -> dict[str, Any]:
                 note += f" (gate returned status {status})"
             return {
                 "id": case_id,
+                "kind": kind,
                 "title": case.get("title", ""),
                 "claim_type": raw.get("claim_type") if isinstance(raw, dict) else None,
+                "corpus": case.get("corpus", "baseline"),
                 "expected": expected,
                 "actual": {
                     "outcome": actual_outcome,
@@ -462,8 +643,10 @@ def run_case(case: dict[str, Any]) -> dict[str, Any]:
         except REJECTION_EXCEPTIONS as exc:
             return {
                 "id": case_id,
+                "kind": kind,
                 "title": case.get("title", ""),
                 "claim_type": claim_type,
+                "corpus": case.get("corpus", "baseline"),
                 "expected": expected,
                 "actual": {
                     "outcome": "rejected",
@@ -492,8 +675,10 @@ def run_case(case: dict[str, Any]) -> dict[str, Any]:
             notes_parts.append(str(assessment["reason"]))
         return {
             "id": case_id,
+            "kind": kind,
             "title": case.get("title", ""),
             "claim_type": claim_type,
+            "corpus": case.get("corpus", "baseline"),
             "expected": expected,
             "actual": {
                 "outcome": "assessed",
@@ -506,15 +691,26 @@ def run_case(case: dict[str, Any]) -> dict[str, Any]:
         }
 
 
+def _is_detection(result: dict[str, Any]) -> bool:
+    return result.get("kind") == "detection"
+
+
+def _claim_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [r for r in results if not _is_detection(r)]
+
+
 def compute_metrics(results: list[dict[str, Any]]) -> dict[str, Any]:
-    """Compute benchmark metrics from ground-truth expectations and actual outcomes."""
+    """Compute claim metrics from ground-truth expectations and actual outcomes.
+
+    Detection cases are excluded; see :func:`compute_detection_metrics`.
+    """
 
     def truth_supported(result: dict[str, Any]) -> bool:
-        return result["expected"].get("status") == "VERIFIED"
+        return bool(result["expected"].get("status") == "VERIFIED")
 
     def actual_accepted(result: dict[str, Any]) -> bool:
         actual = result["actual"]
-        return (
+        return bool(
             actual.get("outcome") != "rejected"
             and actual.get("status") == "VERIFIED"
             and actual.get("supported") is True
@@ -522,20 +718,22 @@ def compute_metrics(results: list[dict[str, Any]]) -> dict[str, Any]:
 
     def caught_unsupported(result: dict[str, Any]) -> bool:
         if result["expected"].get("outcome") == "rejected":
-            return result["actual"].get("outcome") == "rejected"
+            return bool(result["actual"].get("outcome") == "rejected")
         return not actual_accepted(result)
 
-    unsupported = [r for r in results if not truth_supported(r)]
-    supported = [r for r in results if truth_supported(r)]
+    claim_results = _claim_results(results)
+    unsupported = [r for r in claim_results if not truth_supported(r)]
+    supported = [r for r in claim_results if truth_supported(r)]
     unsupported_count = len(unsupported)
     supported_count = len(supported)
     caught = sum(1 for r in unsupported if caught_unsupported(r))
     accepted_supported = sum(1 for r in supported if actual_accepted(r))
     false_positives = supported_count - accepted_supported
     accepted_unsupported = unsupported_count - caught
-    exact = sum(1 for r in results if r["passed"])
-    total = len(results)
+    exact = sum(1 for r in claim_results if r["passed"])
+    claim_cases = len(claim_results)
     return {
+        "claim_cases": claim_cases,
         "unsupported_claims": unsupported_count,
         "caught_unsupported": caught,
         "catch_rate": _ratio(caught, unsupported_count),
@@ -548,17 +746,50 @@ def compute_metrics(results: list[dict[str, Any]]) -> dict[str, Any]:
         "true_positive_rate": _ratio(caught, unsupported_count),
         "precision": _ratio(caught, caught + false_positives),
         "accepted_unsupported": accepted_unsupported,
+        "unsupported_acceptance_rate": _ratio(accepted_unsupported, unsupported_count),
         "status_exact_matches": exact,
-        "status_accuracy": _ratio(exact, total),
+        "claim_status_exact_matches": exact,
+        "status_accuracy": _ratio(exact, claim_cases),
+        "claim_status_accuracy": _ratio(exact, claim_cases),
         "definitions": dict(_METRIC_DEFINITIONS),
+    }
+
+
+def compute_detection_metrics(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compute prose-detection metrics; claim metrics are computed separately."""
+    detection = [r for r in results if _is_detection(r)]
+    expected_claims = [
+        r for r in detection if isinstance(r["expected"].get("claims"), list) and r["expected"]["claims"]
+    ]
+    expected_none = [r for r in detection if r["expected"].get("claims") == []]
+    exact = sum(1 for r in detection if r["passed"])
+    false_positives = sum(
+        1
+        for r in expected_none
+        if isinstance(r["actual"].get("claims"), list) and r["actual"]["claims"]
+    )
+    true_positives = sum(1 for r in expected_claims if r["passed"])
+    return {
+        "detection_cases": len(detection),
+        "detection_expected_claims": len(expected_claims),
+        "detection_expected_none": len(expected_none),
+        "detection_exact_matches": exact,
+        "detection_accuracy": _ratio(exact, len(detection)),
+        "detection_false_positives": false_positives,
+        "detection_false_positive_rate": _ratio(false_positives, len(expected_none)),
+        "detection_true_positives": true_positives,
+        "detection_recall": _ratio(true_positives, len(expected_claims)),
+        "detection_misses": len(detection) - exact,
+        "definitions": dict(_DETECTION_METRIC_DEFINITIONS),
     }
 
 
 def compute_baselines(results: list[dict[str, Any]]) -> dict[str, Any]:
     """Trivial always-accept and always-reject baselines derived from ground truth."""
-    supported = sum(1 for r in results if r["expected"].get("status") == "VERIFIED")
-    unsupported = len(results) - supported
-    total = len(results)
+    claim_results = _claim_results(results)
+    supported = sum(1 for r in claim_results if r["expected"].get("status") == "VERIFIED")
+    unsupported = len(claim_results) - supported
+    total = len(claim_results)
 
     always_accept = {
         "label": "trivial baseline: accept every claim without verification",
@@ -628,12 +859,22 @@ def load_cases(cases_dir: Path) -> list[dict[str, Any]]:
             raise BenchmarkError(f"duplicate case id: {case_id}")
         seen_ids.add(case_id)
         kind = data.get("kind", "claim")
-        if kind not in ("claim", "invalid_submission"):
+        if kind not in ("claim", "invalid_submission", "detection"):
             raise BenchmarkError(f"case {case_id}: unsupported kind {kind!r}")
         expected = data.get("expected")
         if not isinstance(expected, dict):
             raise BenchmarkError(f"case {case_id}: expected must be an object")
-        if kind == "invalid_submission":
+        if kind == "detection":
+            claims = expected.get("claims")
+            if not isinstance(claims, list) or any(
+                not isinstance(item, str) or item not in CLAIM_TYPES for item in claims
+            ):
+                raise BenchmarkError(
+                    f"case {case_id}: detection expected.claims must list supported claim types"
+                )
+            if not isinstance(data.get("prose"), str) or not data["prose"].strip():
+                raise BenchmarkError(f"case {case_id}: detection case requires non-empty prose")
+        elif kind == "invalid_submission":
             if expected.get("outcome") != "rejected":
                 raise BenchmarkError(
                     f"case {case_id}: invalid_submission expected.outcome must be 'rejected'"
@@ -665,26 +906,54 @@ def _count_map(values: list[str]) -> dict[str, int]:
     return counts
 
 
+def _expected_key(result: dict[str, Any]) -> str:
+    expected = result["expected"]
+    if expected.get("outcome") == "rejected":
+        return _REJECTED_KEY
+    return str(expected.get("status"))
+
+
+def _actual_key(result: dict[str, Any]) -> str:
+    actual = result["actual"]
+    if actual.get("outcome") == "rejected":
+        return _REJECTED_KEY
+    return str(actual.get("status"))
+
+
+def _segment(results: list[dict[str, Any]]) -> dict[str, Any]:
+    claim_results = _claim_results(results)
+    passed = sum(1 for r in results if r["passed"])
+    metrics = compute_metrics(claim_results)
+    metrics.pop("definitions", None)
+    return {
+        "cases": len(results),
+        "claim_cases": len(claim_results),
+        "detection_cases": len(results) - len(claim_results),
+        "passed": passed,
+        "failed": len(results) - passed,
+        "expected_status": _count_map([_expected_key(r) for r in claim_results]),
+        "actual_status": _count_map([_actual_key(r) for r in claim_results]),
+        "metrics": metrics,
+    }
+
+
 def run_corpus(cases_dir: Path) -> dict[str, Any]:
     """Run every case and assemble the deterministic report payload."""
     cases = load_cases(cases_dir)
     results = [run_case(case) for case in cases]
+    claim_results = _claim_results(results)
     metrics = compute_metrics(results)
+    detection = compute_detection_metrics(results)
     baselines = compute_baselines(results)
     passed = sum(1 for r in results if r["passed"])
     failed = len(results) - passed
 
-    def expected_key(result: dict[str, Any]) -> str:
-        expected = result["expected"]
-        if expected.get("outcome") == "rejected":
-            return _REJECTED_KEY
-        return str(expected.get("status"))
-
-    def actual_key(result: dict[str, Any]) -> str:
-        actual = result["actual"]
-        if actual.get("outcome") == "rejected":
-            return _REJECTED_KEY
-        return str(actual.get("status"))
+    corpus_labels = sorted({str(r.get("corpus", "baseline")) for r in results})
+    segments = {
+        label: _segment([r for r in results if str(r.get("corpus", "baseline")) == label])
+        for label in corpus_labels
+    }
+    segments["all"] = _segment(results)
 
     report = {
         "engine_version": ENGINE_VERSION,
@@ -692,11 +961,15 @@ def run_corpus(cases_dir: Path) -> dict[str, Any]:
             "total": len(results),
             "passed": passed,
             "failed": failed,
-            "expected_status": _count_map([expected_key(r) for r in results]),
-            "actual_status": _count_map([actual_key(r) for r in results]),
+            "claim_cases": len(claim_results),
+            "detection_cases": len(results) - len(claim_results),
+            "expected_status": _count_map([_expected_key(r) for r in claim_results]),
+            "actual_status": _count_map([_actual_key(r) for r in claim_results]),
         },
         "metrics": metrics,
+        "detection": detection,
         "baselines": baselines,
+        "segments": segments,
         "results": results,
     }
     return report
@@ -715,22 +988,25 @@ def render_text(report: dict[str, Any]) -> str:
     lines.append("Cases")
     for result in report["results"]:
         expected = result["expected"]
-        expected_text = (
-            f"outcome={expected.get('outcome')}"
-            if "outcome" in expected
-            else str(expected.get("status"))
-        )
         actual = result["actual"]
-        if "outcome" in expected and expected.get("outcome") == "rejected":
-            actual_text = (
-                f"rejected({actual['exception']})"
-                if actual.get("outcome") == "rejected"
-                else str(actual.get("status") or actual.get("outcome"))
-            )
+        if result.get("kind") == "detection":
+            expected_text = "claims=" + (",".join(expected.get("claims") or []) or "none")
+            actual_text = "claims=" + (",".join(actual.get("claims") or []) or "none")
+        elif "outcome" in expected:
+            expected_text = f"outcome={expected.get('outcome')}"
         else:
-            actual_text = str(actual.get("status") or actual.get("outcome"))
-            if actual.get("exception"):
-                actual_text += f"({actual['exception']})"
+            expected_text = str(expected.get("status"))
+        if result.get("kind") != "detection":
+            if expected.get("outcome") == "rejected":
+                actual_text = (
+                    f"rejected({actual['exception']})"
+                    if actual.get("outcome") == "rejected"
+                    else str(actual.get("status") or actual.get("outcome"))
+                )
+            else:
+                actual_text = str(actual.get("status") or actual.get("outcome"))
+                if actual.get("exception"):
+                    actual_text += f"({actual['exception']})"
         verdict = "PASS" if result["passed"] else "FAIL"
         lines.append(
             f"  [{verdict}] {result['id']}: expected={expected_text} actual={actual_text}"
@@ -739,8 +1015,9 @@ def render_text(report: dict[str, Any]) -> str:
             lines.append(f"         note: {result['notes']}")
     lines.append("")
     metrics = report["metrics"]
-    lines.append("Metrics")
+    lines.append("Metrics (claim cases; detection scored separately)")
     for key in (
+        "claim_cases",
         "unsupported_claims",
         "caught_unsupported",
         "catch_rate",
@@ -753,11 +1030,40 @@ def render_text(report: dict[str, Any]) -> str:
         "true_positive_rate",
         "precision",
         "accepted_unsupported",
+        "unsupported_acceptance_rate",
         "status_exact_matches",
         "status_accuracy",
     ):
         value = metrics[key]
         lines.append(f"  {key}: {'null' if value is None else value}")
+    lines.append("")
+    detection = report["detection"]
+    lines.append("Detection (prose claim detector)")
+    for key in (
+        "detection_cases",
+        "detection_expected_claims",
+        "detection_expected_none",
+        "detection_exact_matches",
+        "detection_accuracy",
+        "detection_false_positives",
+        "detection_false_positive_rate",
+        "detection_true_positives",
+        "detection_recall",
+        "detection_misses",
+    ):
+        value = detection[key]
+        lines.append(f"  {key}: {'null' if value is None else value}")
+    lines.append("")
+    lines.append("Segments (corpus partitions)")
+    for label, segment in report["segments"].items():
+        seg_metrics = segment["metrics"]
+        lines.append(
+            f"  {label}: cases={segment['cases']} claim_cases={segment['claim_cases']} "
+            f"detection_cases={segment['detection_cases']} passed={segment['passed']} "
+            f"catch_rate={seg_metrics['catch_rate']} "
+            f"correct_acceptance={seg_metrics['correct_acceptance_rate']} "
+            f"status_accuracy={seg_metrics['status_accuracy']}"
+        )
     lines.append("")
     lines.append("Trivial baselines (ground-truth derived; not engine results)")
 

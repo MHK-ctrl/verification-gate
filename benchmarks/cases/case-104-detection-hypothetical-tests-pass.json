@@ -1,0 +1,15 @@
+{
+  "id": "case-104-detection-hypothetical-tests-pass",
+  "title": "Conditional plan must not be detected as a completion claim",
+  "category": "detection_false_positive",
+  "kind": "detection",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A conditional sentence describes a future plan rather than an observed completion.",
+  "contract_note": "The Stop-hook claim detector must not report a completion claim for this prose.",
+  "corpus": "extended",
+  "prose": "If the tests pass, we can deploy to production tomorrow.",
+  "expected": {
+    "claims": []
+  }
+}

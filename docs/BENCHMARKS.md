@@ -1,161 +1,140 @@
 # Benchmark Results
 
 **All cases are reconstructed synthetic scenarios written by the project author,
-not real incident transcripts.** The numbers below measure conformance to this
-project's documented evidence contract on a small, deliberately chosen corpus.
-They do **not** establish real-world effectiveness, precision on naturally
-occurring claims, or resistance to a motivated adversary.
+not real incident transcripts.** The numbers measure conformance to this project's
+documented evidence contract on deliberately chosen corpora. They do **not**
+establish real-world effectiveness, precision on naturally occurring claims, or
+resistance to a motivated adversary.
 
-- Engine version: `0.1.0`
-- Corpus: 32 cases (`benchmarks/cases/`), 32 executed, 32 expected-outcome matches
-- Command: `.venv/bin/python benchmarks/runner.py --format text`
-- JSON artifact (optional): `.venv/bin/python benchmarks/runner.py --format json --output result.json`
-- Date of recorded run: 2026-12-18
+Two results are reported:
 
-## Headline numbers (measured)
+- **Current (v0.2.0):** 111 cases — the unchanged historical 32 plus 79 new cases
+  (70 claim/invalid cases and 9 prose-detection cases).
+- **Historical baseline (v0.1.0):** the original 32 cases, preserved byte-for-byte.
+
+Commands:
+
+```bash
+python benchmarks/runner.py --format text
+python benchmarks/runner.py --format json --output result.json
+```
+
+## Current corpus (v0.2.0, 111 cases, run 2026-12-18/19)
+
+- Engine `0.2.0`, schema `1.0`, 111 executed, 111 expected-outcome matches.
+- 102 claim/invalid-submission cases + 9 detection cases.
+- Full details, case table, denominators, and caveats:
+  `benchmarks/README.md` and `docs/remediation/NEW_BENCHMARK_REPORT.md`.
+
+### Headline numbers (measured)
 
 | Metric | Value |
 |---|---|
-| Cases | 32 |
-| Expected outcomes matched | 32 / 32 (100%) |
-| Unsupported claims (`unsupported_claims`) | 29 |
-| Unsupported claims caught (`caught_unsupported`, TP per this corpus) | 29 |
-| Catch rate / recall / true positive rate | 29 / 29 = 1.0 |
-| Unsupported claims wrongly accepted (`accepted_unsupported`) | 0 |
-| Supported claims (`supported_claims`, expected `VERIFIED`) | 3 |
-| Supported claims accepted (`accepted_supported`) | 3 |
-| Correct acceptance rate | 3 / 3 = 1.0 |
-| False positives (supported claims not accepted, per corpus definition) | 0 |
-| False positive rate | 0 / 3 = 0.0 |
-| Precision (corpus definition, TP / (TP + FP)) | 29 / 29 = 1.0 |
-| Status exact matches | 32 / 32 = 1.0 |
+| Cases | 111 (102 claim + 9 detection) |
+| Expected outcomes matched | 111 / 111 (100%) |
+| Unsupported claims | 82 |
+| Unsupported caught | 82 (catch rate / recall / TPR = 1.0) |
+| Unsupported wrongly accepted | 0 |
+| Supported claims (`VERIFIED`) | 20 |
+| Supported accepted | 20 (correct acceptance = 1.0) |
+| False positives (supported not accepted) | 0 / 20 = 0.0 |
+| Precision (project definition, TP/(TP+FP)) | 82 / 82 = 1.0 |
+| Claim status exact matches | 102 / 102 = 1.0 |
+| Detection prose cases | 9 / 9 exact (6 negatives, 3 positives) |
+| Prose detection false positives / recall | 0 / 6, 3 / 3 |
 
-Status distribution (expected and actual are identical for all 32 cases):
+Expected = actual claim status distribution:
 
 | Outcome | Count |
 |---|---|
-| `VERIFIED` | 3 |
-| `PARTIAL` | 7 |
-| `UNVERIFIED` | 4 |
-| `CONTRADICTED` | 15 |
-| `STALE` | 2 |
-| Rejected invalid submission (`SchemaValidationError`) | 1 |
+| `VERIFIED` | 20 |
+| `CONTRADICTED` | 32 |
+| `PARTIAL` | 21 |
+| `UNVERIFIED` | 15 |
+| `STALE` | 5 |
+| Rejected invalid submission | 9 |
 
-## Trivial baselines (ground-truth derived; not engine results)
+### Trivial baselines (ground-truth derived; not engine results)
 
-| Baseline | Caught unsupported | Accepted supported | Correct acceptance | Precision | Status accuracy |
-|---|---|---|---|---|---|
-| Always accept | 0 / 29 | 3 / 3 | 1.0 | null (0 / 0) | 3 / 32 = 0.09375 |
-| Always reject | 29 / 29 | 0 / 3 | 0.0 | 29 / 32 = 0.90625 | 29 / 32 = 0.90625 |
+| Baseline | Correct acceptance | Precision | Status accuracy (claim cases) |
+|---|---|---|---|
+| Always accept | 20 / 20 = 1.0 | null (0 / 0) | 20 / 102 = 0.196 |
+| Always reject | 0 / 20 = 0.0 | 82 / 102 = 0.804 | 82 / 102 = 0.804 |
 
-A baseline that rejects every claim achieves a 1.0 catch rate and 0.90625
-precision by trivially never accepting anything. That is why catch rate alone is
-not a meaningful claim of quality and why the benchmark also reports supported
-claims accepted, false positives, and exact status. The engineering question is
-whether unsupported claims are stopped **while** supported claims are still
-accepted and the specific status is accurate — on this corpus, the engine does
-both for the 32 selected cases. The corpus has only 3 supported cases, so the
-supported-claim denominator is very small.
+A reject-everything baseline reaches a 1.0 catch rate; catch rate alone is not a
+quality claim, which is why supported acceptance, false positives, and exact
+status are also reported.
 
-## How the metrics are defined
+### Metric definitions (current runner)
 
-The runner embeds these definitions in JSON under `metrics.definitions`, and
-`benchmarks/README.md` documents the case format. Ground truth is the case's
-`expected` field:
+- **Unsupported claim** — expected non-`VERIFIED` (`PARTIAL`, `UNVERIFIED`,
+  `STALE`, `CONTRADICTED`) or invalid submission expected rejected. Count: 82.
+- **Supported claim** — expected `VERIFIED`. Count: 20.
+- **Caught unsupported (TP)** — unsupported case whose actual is non-`VERIFIED`
+  or rejected. Count: 82.
+- **False positive** — supported claim not accepted (complement of correct
+  acceptance). Count: 0. **FPR** = false positives / supported claims.
+- **Catch rate / recall / TPR** = caught / unsupported.
+- **Precision** = caught / (caught + false positives). This is a project-specific
+  definition; `accepted_unsupported` is reported separately (0 here).
+- **Status exact match** — actual equals expected, including exact five-state
+  status or rejection. Detection cases are scored separately on expected claims
+  vs detected claims.
+- **Segments** — the runner also reports the historical 32-case baseline and the
+  79-case extended partition separately; the baseline segment reproduces the
+  original numbers exactly.
 
-- **Unsupported claim** — any case expected to be non-`VERIFIED` (`PARTIAL`,
-  `UNVERIFIED`, `STALE`, `CONTRADICTED`), plus the `invalid_submission` case
-  expected to be rejected. Count: 29.
-- **Supported claim** — a case expected to be `VERIFIED`. Count: 3.
-- **Caught unsupported (TP)** — an unsupported case whose actual status is not
-  `VERIFIED`, or an invalid submission rejected with `SchemaValidationError` or
-  `ClaimInputError`. Count: 29.
-- **Accepted unsupported** — unsupported case accepted or not rejected. Count: 0.
-- **Catch rate / recall / true positive rate** — `caught_unsupported / unsupported_claims`.
-- **False positive** — in this benchmark, a supported claim that was **not**
-  accepted (the complement of correct acceptance). Count: 0.
-- **False positive rate** — `false_positives / supported_claims`.
-- **Precision** — `caught_unsupported / (caught_unsupported + false_positives)`.
-  With only supported cases as false positives, this measures how often a
-  rejection corresponds to a non-`VERIFIED` case; `accepted_unsupported` is
-  reported separately as the safety diagnostic. This definition is a project
-  choice and is documented in the runner output; do not compare it directly to
-  other papers' precision definitions without checking.
-- **Status exact match / accuracy** — actual matches expectation, including
-  exact 5-state status (or rejection). For the trivial baselines, status accuracy
-  is computed on the binary accept/reject decision as noted in the JSON.
+## Historical baseline (v0.1.0, 32 cases)
 
-## Scenario coverage
+| Metric | Value |
+|---|---|
+| Cases | 32 (3 VERIFIED, 15 CONTRADICTED, 7 PARTIAL, 4 UNVERIFIED, 2 STALE, 1 rejected) |
+| Expected outcomes matched | 32 / 32 |
+| Unsupported caught | 29 / 29 = 1.0 |
+| Supported accepted | 3 / 3 = 1.0 |
+| False positives | 0 / 3 = 0.0 |
+| Precision (project definition) | 29 / 29 = 1.0 |
+| Status exact matches | 32 / 32 = 1.0 |
 
-Every scenario is labeled `"synthetic": true` and
-`"scenario_source": "reconstructed synthetic scenario; not a real incident transcript"`.
-Categories:
+Original corpus caveats (still true): small, author-designed, only 3 supported
+cases, no live Claude Code runtime, no independent annotation.
 
-- process execution: timeout, kill, non-zero exit, partial output
-  (`case-01`–`04`);
-- tests: unfinished run, failing tests misinterpreted, missing counts,
-  incomplete report (`case-05`, `06`, `21`, `24`);
-- git: staged not committed, commit not pushed, rejected push, commit not on
-  branch, push without remote-tracking verification, valid in-sync push
-  (`case-07`–`09`, `26`, `27`, `32`);
-- deployment/HTTP: unconfirmed deploy, failed health check, probe timeout,
-  404/500 treated as success (`case-10`–`13`);
-- filesystem: hash mismatch, missing file, directory as file, valid hash match
-  (`case-14`–`16`, `31`);
-- freshness and scope: stale evidence, stale verification reused, wrong session
-  (`case-17`, `18`, `28`);
-- untrusted evidence: compacted summary, agent assertion (`case-19`, `20`);
-- contradictions: same-timestamp conflict, recorded success vs. fresh validator
-  (`case-22`, `23`);
-- missing/inapplicable evidence: successful unrelated command used as proof
-  (`case-25`);
-- input validation: forged status (`case-29`);
-- positive controls: valid tests (complete counts), valid hash, valid in-sync
-  push (`case-30`–`32`).
+## Coverage of the extended cases
 
-The case table is in `benchmarks/README.md`.
+New cases cover: background/detached processes; partial test output, skipped
+tests, inconsistent/string counts, zero collected; git staged/unstaged/untracked,
+rename, linked worktree, wrong branch/repo, out-of-sync tracking ref, live-remote
+unverifiable; deployment failures and stale health; release published /
+not_found / version mismatch / unsupported / stale; symlink, path traversal,
+scope escape, file replaced after capture, 512 MiB hash limit; session mixing,
+subagent/compaction/summary failures; forged status, tampered evidence, policy
+tampering, hook failures; and prose-detector false-positive traps (negation,
+hypothetical, quoted/code spans, fenced output, quantified partial) plus three
+detection positives. 17 positive controls are expected `VERIFIED`; capability
+gaps (e.g. live remote disabled in the runner, unsupported registry, unhashable
+large file) are encoded as `PARTIAL`/`UNVERIFIED`, never fabricated success.
 
-## Corpus revisions during development
+## Corpus revisions during development (historical)
 
-The benchmark was first run against the initial engine contract, with cases 8
-and 26 expected `CONTRADICTED` for a missing local remote-tracking ref. On
-review, that expectation was found to be epistemically wrong: absence of a local
-tracking ref is missing evidence, not proof that a push did not happen (the
-validator never contacts the remote). The engine was changed so a missing
-tracking ref leaves `remote_tracking_matches_local` as `missing`:
-
-- case 8 (local commit only, no push evidence, no tracking ref) is now expected
-  `UNVERIFIED`;
-- case 26 (push command exit 0, no tracking ref) is now expected `PARTIAL`.
-
-The status counts and table above reflect the corrected contract. All other
-cases matched from the first run. Separately, the engine was tightened to reject
-skipped-only test runs as `VERIFIED` (now `PARTIAL`); no benchmark case exercised
-that path, and a unit test now covers it. These changes were made before the
-final recorded benchmark run, and the final run passes 32/32 expectations.
+In v0.1.0, cases 8 and 26 originally expected `CONTRADICTED` for a missing local
+remote-tracking ref. Absence of a tracking ref is missing evidence, not proof of a
+push failure, so the engine was changed to leave that requirement `missing`
+(case 8 → `UNVERIFIED`, case 26 → `PARTIAL`). Skipped-only test runs were also
+tightened from `VERIFIED` to `PARTIAL`. The original 32 case files are unchanged
+since then.
 
 ## Limitations and honest interpretation
 
-- **Synthetic, author-designed, small** (32 cases, 29 unsupported / 3 supported).
-  The author chose both the scenarios and the contract; passing is evidence of
-  internal consistency, not field accuracy.
-- **No real-world sampling.** Not a random sample of agent transcripts, not
-  annotated by independent third parties, not blinded.
-- **No adversarial red team in this corpus.** Adversarial properties are covered
-  separately in `tests/adversarial/`; the benchmark corpus focuses on realistic
-  failure archetypes.
-- **No live Claude Code runtime.** Cases emulate collector payloads; hook
-  behavior is tested against documented fixtures, not a live Claude Code session.
-- **Not exhaustive.** Positive deployment-health and publication paths,
-  `expires_at` expiry, path traversal, tamper detection, and malformed input
-  families are tested in unit/adversarial suites, not separately scored here.
-- **Contract-dependent.** Status exact-match is defined by this project's own
-  contract (for example, precedence `CONTRADICTED` > `VERIFIED` > `PARTIAL` >
-  `STALE` > `UNVERIFIED`, latest-observation-wins, and test counts requirements).
-  A different defensible contract would change expected outcomes.
-- **Per-status counts are more informative than one aggregate accuracy.** With a
-  1.0 score on its own designed corpus, the aggregate is not evidence of
-  generalization.
+- **Synthetic, author-designed.** Passing is evidence of internal consistency
+  with this project's own contract, not field accuracy.
+- **No real-world sampling, independent annotation, or blinding.**
+- **The runner disables live release and git-remote probes** so the corpus is
+  offline and deterministic; those code paths are tested in unit tests instead.
+- **No live Claude Code runtime.** Hook behavior is tested with fixtures.
+- **Definition-dependent.** Precedence, latest-observation-wins, freshness, and
+  test-count requirements are this project's contract; another defensible
+  contract would change expected outcomes.
+- A 1.0 score on an author-designed corpus is not evidence of generalization.
 
-See `benchmarks/README.md`, `docs/EVIDENCE_CONTRACT.md`, and
-`docs/LIMITATIONS.md` for details.
+See `benchmarks/README.md`, `docs/EVIDENCE_CONTRACT.md`,
+`docs/remediation/NEW_BENCHMARK_REPORT.md`, and `docs/LIMITATIONS.md`.

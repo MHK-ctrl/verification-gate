@@ -1,0 +1,44 @@
+{
+  "id": "case-46-release-published-pypi-valid",
+  "title": "Release confirmed published on PyPI (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A recorded registry observation reports the exact release 0.1.0 as published on PyPI.",
+  "contract_note": "release_published is satisfied by a fresh publication observation with status in (published, released, live) for the requested registry and release.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "publication",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -120,
+      "session_id": "bench-session-1",
+      "details": {
+        "registry": "pypi",
+        "release": "0.1.0",
+        "status": "published"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "release_published",
+    "subject": "pypi:verification-gate 0.1.0",
+    "requested_assertion": "Release 0.1.0 is published on PyPI.",
+    "parameters": {
+      "registry": "pypi",
+      "release": "0.1.0"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

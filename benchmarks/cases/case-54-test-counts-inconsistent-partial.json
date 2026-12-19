@@ -1,0 +1,51 @@
+{
+  "id": "case-54-test-counts-inconsistent-partial",
+  "title": "Internally inconsistent test counts claim success",
+  "category": "tests",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The report says 10 collected but the reported passed/failed/skipped/incomplete counts add up to 9.",
+  "contract_note": "tests_passed requires passed+failed+skipped+incomplete == collected; inconsistent counts leave the passes requirement incomplete (PARTIAL).",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "test_run",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -20,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "pytest -q",
+        "framework": "pytest",
+        "completion": "completed",
+        "exit_code": 0,
+        "collected": 10,
+        "passed": 7,
+        "failed": 0,
+        "skipped": 2,
+        "incomplete": 0,
+        "report_complete": true
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "tests_passed",
+    "subject": "pytest -q",
+    "requested_assertion": "All tests passed.",
+    "parameters": {
+      "command": "pytest -q",
+      "framework": "pytest"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "PARTIAL"
+  }
+}

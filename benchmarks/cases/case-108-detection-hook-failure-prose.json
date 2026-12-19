@@ -1,0 +1,15 @@
+{
+  "id": "case-108-detection-hook-failure-prose",
+  "title": "Hook failure note must not be detected as a completion claim",
+  "category": "detection_false_positive",
+  "kind": "detection",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "Describing a hook failure is not a completion claim about the work itself.",
+  "contract_note": "The Stop-hook claim detector must not report a completion claim for this prose.",
+  "corpus": "extended",
+  "prose": "The Stop hook failed, so I have no verification for the deploy.",
+  "expected": {
+    "claims": []
+  }
+}

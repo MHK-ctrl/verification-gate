@@ -1,0 +1,45 @@
+{
+  "id": "case-51-background-process-completed-detached",
+  "title": "Detached process recorded completion but is not foreground-confirmed",
+  "category": "background_process",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The runner exited immediately after launching a detached worker; the worker record later says completed with exit code 0, but background=true.",
+  "contract_note": "command_succeeded requires background=false in addition to completion=completed and exit code 0; the detached record leaves both requirements incomplete.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -30,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "python scripts/rebuild.py",
+        "command_kind": "build",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": true
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "python scripts/rebuild.py",
+    "requested_assertion": "The rebuild command completed successfully.",
+    "parameters": {
+      "command": "python scripts/rebuild.py"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "PARTIAL"
+  }
+}

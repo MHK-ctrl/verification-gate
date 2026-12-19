@@ -11,7 +11,7 @@
 
 **Completed.** All deliverables specified in the master prompt have been addressed:
 
-- ✅ Workspace project exists at `/Users/rubinakhan/Hamza/FREEBUFF_WORKSPACE/verification-gate` without affecting other projects
+- ✅ Workspace project exists at `$WORKSPACE/verification-gate` without affecting other projects
 - ✅ Core engine: framework-agnostic evidence verification with 5 computed statuses
 - ✅ Evidence schema: versioned (1.0), documented, validated (3 JSON Schema files)
 - ✅ Claude Code integration: implemented using verified supported hook behavior (PostToolUse/PostToolUseFailure for collection, Stop/SubagentStop for enforcement)
@@ -34,7 +34,7 @@
 ## B. Project Implementation
 
 ### Project Path
-`/Users/rubinakhan/Hamza/FREEBUFF_WORKSPACE/verification-gate`
+`$WORKSPACE/verification-gate`
 
 ### Architecture
 ```

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "verification-gate"
-version = "0.1.0"
+version = "0.2.0"
 description = "Evidence-first verification for AI agent completion claims."
 readme = "README.md"
 license = "MIT"
@@ -48,12 +48,22 @@ Changelog = "https://github.com/MHK-ctrl/verification-gate/blob/main/CHANGELOG.m
 [tool.hatch.build.targets.wheel]
 packages = ["src/verification_gate"]
 
+[tool.hatch.build.targets.wheel.force-include]
+".claude-plugin" = "verification_gate/plugin/.claude-plugin"
+"hooks" = "verification_gate/plugin/hooks"
+"skills" = "verification_gate/plugin/skills"
+"agents" = "verification_gate/plugin/agents"
+"commands" = "verification_gate/plugin/commands"
+"bin" = "verification_gate/plugin/bin"
+".mcp.json" = "verification_gate/plugin/.mcp.json"
+
 [tool.hatch.build.targets.sdist]
-include = ["src", "schemas", "benchmarks", "tests", "docs", "examples", "README.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "pyproject.toml"]
+include = ["src", "schemas", "benchmarks", "tests", "docs", "examples", "scripts", ".claude-plugin", "hooks", "skills", "agents", "commands", "bin", ".mcp.json", "README.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 110

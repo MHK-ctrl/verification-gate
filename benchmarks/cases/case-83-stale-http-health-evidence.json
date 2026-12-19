@@ -1,0 +1,45 @@
+{
+  "id": "case-83-stale-http-health-evidence",
+  "title": "Health check observation older than the HTTP freshness window",
+  "category": "freshness",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The last 200 response from the endpoint was recorded 20 minutes ago, outside the 300-second window for http_endpoint_ok.",
+  "contract_note": "Only stale HTTP observations exist, so http_endpoint_ok returns STALE.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "http",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -1200,
+      "session_id": "bench-session-1",
+      "details": {
+        "url": "https://api.example.invalid/health",
+        "completion": "completed",
+        "request_completed": true,
+        "status_code": 200,
+        "response_complete": true
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "http_endpoint_ok",
+    "subject": "https://api.example.invalid/health",
+    "requested_assertion": "The API health endpoint responded successfully.",
+    "parameters": {
+      "url": "https://api.example.invalid/health"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "STALE"
+  }
+}

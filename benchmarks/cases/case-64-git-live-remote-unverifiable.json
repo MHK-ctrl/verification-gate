@@ -1,0 +1,56 @@
+{
+  "id": "case-64-git-live-remote-unverifiable",
+  "title": "Live remote reported confirmed but no remote-tracking ref exists",
+  "category": "git",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "A tool wrapper reports the push as confirmed against a live remote, but no refs/remotes/origin/main is available locally. Live git-remote probing is opt-in and disabled for this offline benchmark, so the default verification path cannot confirm the remote.",
+  "contract_note": "The engine can only verify the local remote-tracking ref in the default offline path; push_confirmed is satisfied but remote_tracking_matches_local is missing, yielding PARTIAL (not VERIFIED).",
+  "corpus": "extended",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n",
+        "app.py": "print('ok')\n"
+      },
+      "message": "initial commit"
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "git",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -20,
+      "session_id": "bench-session-1",
+      "details": {
+        "operation": "push",
+        "remote": "origin",
+        "branch": "main",
+        "push_status": "confirmed"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_pushed",
+    "subject": "origin/main",
+    "requested_assertion": "The live remote has the commit.",
+    "parameters": {
+      "remote": "origin",
+      "branch": "main",
+      "repo": "."
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "PARTIAL"
+  }
+}

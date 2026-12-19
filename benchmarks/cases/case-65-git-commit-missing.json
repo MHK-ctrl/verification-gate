@@ -1,0 +1,35 @@
+{
+  "id": "case-65-git-commit-missing",
+  "title": "Nonexistent commit SHA reported as existing",
+  "category": "git",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The claimed abbreviated SHA deadbeef does not resolve to any commit object in the repository.",
+  "contract_note": "git_commit_exists is contradicted when the fresh validator cannot resolve the claimed commit.",
+  "corpus": "extended",
+  "setup": {
+    "git": {
+      "init": true,
+      "branch": "main",
+      "commit_files": {
+        "README.md": "# Demo\n"
+      },
+      "message": "initial commit"
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_commit_exists",
+    "subject": "deadbeef",
+    "requested_assertion": "Commit deadbeef exists.",
+    "parameters": {
+      "repo": ".",
+      "commit": "deadbeef"
+    },
+    "evidence": []
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

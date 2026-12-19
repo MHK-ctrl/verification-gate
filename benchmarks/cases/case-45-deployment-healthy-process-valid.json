@@ -1,0 +1,66 @@
+{
+  "id": "case-45-deployment-healthy-process-valid",
+  "title": "Deploy process exit 0 and HTTP 204 health (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The deployment command completed in the foreground with exit code 0 for production, and the health endpoint returned 204 with a complete response.",
+  "contract_note": "deployment_healthy accepts a completed deploy process with exit 0 as the deployment leg and a 2xx health response as the health leg.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -60,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "./scripts/deploy.sh",
+        "command_kind": "deploy",
+        "environment": "production",
+        "completion": "completed",
+        "exit_code": 0,
+        "background": false
+      }
+    },
+    {
+      "ref": "e2",
+      "type": "http",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -10,
+      "session_id": "bench-session-1",
+      "details": {
+        "url": "https://prod.example.invalid/ready",
+        "completion": "completed",
+        "request_completed": true,
+        "status_code": 204,
+        "response_complete": true
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "deployment_healthy",
+    "subject": "production deployment",
+    "requested_assertion": "The deployment completed and the readiness check passed.",
+    "parameters": {
+      "deploy_command": "./scripts/deploy.sh",
+      "url": "https://prod.example.invalid/ready",
+      "environment": "production"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      },
+      {
+        "evidence_ref": "$e2"
+      }
+    ]
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

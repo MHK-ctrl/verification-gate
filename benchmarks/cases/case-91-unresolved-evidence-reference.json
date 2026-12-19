@@ -1,0 +1,29 @@
+{
+  "id": "case-91-unresolved-evidence-reference",
+  "title": "Submission cites an evidence id that does not exist",
+  "category": "missing_evidence",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The submission points at a syntactically valid evidence id that was never recorded in the store.",
+  "contract_note": "Unknown evidence references are unresolved and not counted; command_succeeded has no evidence and returns UNVERIFIED.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "pytest -q",
+    "requested_assertion": "The tests command succeeded.",
+    "parameters": {
+      "command": "pytest -q"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "ev_000000000000000000000000"
+      }
+    ]
+  },
+  "expected": {
+    "status": "UNVERIFIED"
+  }
+}

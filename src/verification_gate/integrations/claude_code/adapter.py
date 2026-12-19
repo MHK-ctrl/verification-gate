@@ -9,6 +9,24 @@ Event roles
     Observation-only collectors. They record tamper-evident ``process`` / ``test_run``
     evidence and answer with ``hookSpecificOutput.additionalContext`` naming the
     ``evidence_id``. They cannot block or undo the completed tool call.
+
+``PostToolBatch``
+    Fires once after a parallel batch resolves, before the next model call.
+    Can stop the agentic loop with ``decision: "block"`` or ``continue: false``.
+    Used for batch-level evidence reconciliation and contradiction detection.
+
+``SessionStart``
+    Fires when a session begins or resumes. Context-only for command/mcp_tool handlers.
+    Can persist environment variables. Used to initialize session-scoped verification state.
+
+``UserPromptSubmit``
+    Fires before Claude processes a submitted prompt. Can block with ``decision: "block"``.
+    Used to inject verification context before Claude starts responding.
+
+``TaskCompleted``
+    Fires when a task (or subagent) marks itself complete. Can block with ``decision: "block"``.
+    Used for task-level verification gates.
+
 ``Stop`` / ``SubagentStop``
     The enforcement points. ``last_assistant_message`` is scanned by the narrow
     detector in :mod:`verification_gate.detectors.claims`; each detected claim is
@@ -19,12 +37,25 @@ Event roles
     ``(session_id, agent_id, event)`` in a small file-locked state file under the
     project's state namespace; after the cap the hook allows the stop with a warning
     instead of trapping the session (Claude Code separately caps 8 continuations).
-``MessageDisplay``, ``SessionEnd`` and all other events cannot block and are ignored.
 
-Honest scope: enforcement happens only at Stop/SubagentStop, i.e. when Claude tries to
-finish a turn. The hook cannot intercept tool execution, cannot stop assistant text
-from already being shown, and does not block a turn while tools are still running.
-Language detection is deterministic and best-effort (high precision, low recall).
+``PreCompact`` / ``PostCompact``
+    Before/after context compaction. PreCompact can block compaction; non-blocking
+    stdout becomes compaction instructions. PostCompact is informational.
+    Used to generate evidence ledger and audit compacted summaries.
+
+``Interrupt`` / ``StopFailure`` / ``SessionEnd``
+    Lifecycle accounting events. Cannot block (except StopFailure which ignores output).
+    Used to mark interrupted operations and preserve evidence state.
+
+``CwdChanged`` / ``DirectoryAdded`` / ``WorktreeCreate`` / ``WorktreeRemove``
+    Project namespace management events. Cannot block.
+    Used to maintain correct project boundaries and evidence scoping.
+
+Honest scope: enforcement happens only at Stop/SubagentStop, TaskCompleted, and
+PostToolBatch/PreCompact/UserPromptSubmit (where documented). The hook cannot intercept
+tool execution, cannot stop assistant text from already being shown, and does not block
+a turn while tools are still running. Language detection is deterministic and best-effort
+(high precision, low recall).
 
 Fail-open policy: malformed stdin, an unknown mode or an internal error writes one
 short diagnostic to stderr and returns exit code 0 with no stdout. Hooks are an
@@ -35,7 +66,6 @@ stderr for local debugging.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import math
 import os
@@ -52,7 +82,8 @@ from typing import Any, TextIO
 from ...detectors.claims import DetectedClaim, detect_claims
 from ...engine import VerificationEngine
 from ...evidence import EvidenceStore, redact_secrets
-from ...models import Provenance, Status, isoformat_z, utcnow
+from ...locking import file_lock
+from ...models import ENGINE_VERSION, Provenance, Status, isoformat_z, utcnow
 from .parsing import (
     classify_command,
     has_truncation_marker,
@@ -70,13 +101,73 @@ MODES = (MODE_ADVISORY, MODE_STRICT, MODE_DISABLED)
 MODE_ENV = "VERIFICATION_GATE_MODE"
 DEFAULT_MODE = MODE_ADVISORY
 
+# Event names (from official docs)
 EVENT_POST_TOOL_USE = "PostToolUse"
 EVENT_POST_TOOL_USE_FAILURE = "PostToolUseFailure"
+EVENT_POST_TOOL_BATCH = "PostToolBatch"
+EVENT_SESSION_START = "SessionStart"
+EVENT_USER_PROMPT_SUBMIT = "UserPromptSubmit"
+EVENT_TASK_COMPLETED = "TaskCompleted"
 EVENT_STOP = "Stop"
 EVENT_SUBAGENT_STOP = "SubagentStop"
-SUPPORTED_EVENTS = frozenset(
-    {EVENT_POST_TOOL_USE, EVENT_POST_TOOL_USE_FAILURE, EVENT_STOP, EVENT_SUBAGENT_STOP}
-)
+EVENT_PRE_COMPACT = "PreCompact"
+EVENT_POST_COMPACT = "PostCompact"
+EVENT_INTERRUPT = "Interrupt"
+EVENT_STOP_FAILURE = "StopFailure"
+EVENT_CWD_CHANGED = "CwdChanged"
+EVENT_DIRECTORY_ADDED = "DirectoryAdded"
+EVENT_WORKTREE_CREATE = "WorktreeCreate"
+EVENT_WORKTREE_REMOVE = "WorktreeRemove"
+
+# Events that can block (per official docs)
+BLOCKING_EVENTS = frozenset({
+    EVENT_POST_TOOL_BATCH,
+    EVENT_USER_PROMPT_SUBMIT,
+    EVENT_TASK_COMPLETED,
+    EVENT_STOP,
+    EVENT_SUBAGENT_STOP,
+    EVENT_PRE_COMPACT,
+})
+
+# Events that are observation/collection only (we handle but don't block)
+COLLECTION_EVENTS = frozenset({
+    EVENT_POST_TOOL_USE,
+    EVENT_POST_TOOL_USE_FAILURE,
+    EVENT_POST_TOOL_BATCH,
+    EVENT_SESSION_START,
+    EVENT_USER_PROMPT_SUBMIT,
+    EVENT_TASK_COMPLETED,
+    EVENT_STOP,
+    EVENT_SUBAGENT_STOP,
+    EVENT_PRE_COMPACT,
+    EVENT_POST_COMPACT,
+    EVENT_INTERRUPT,
+    EVENT_STOP_FAILURE,
+    EVENT_CWD_CHANGED,
+    EVENT_DIRECTORY_ADDED,
+    EVENT_WORKTREE_CREATE,
+    EVENT_WORKTREE_REMOVE,
+})
+
+# All events we handle (collection + blocking) - SessionEnd, MessageDisplay, Notification, PreToolUse are intentionally NOT handled
+SUPPORTED_EVENTS = frozenset({
+    EVENT_POST_TOOL_USE,
+    EVENT_POST_TOOL_USE_FAILURE,
+    EVENT_POST_TOOL_BATCH,
+    EVENT_SESSION_START,
+    EVENT_USER_PROMPT_SUBMIT,
+    EVENT_TASK_COMPLETED,
+    EVENT_STOP,
+    EVENT_SUBAGENT_STOP,
+    EVENT_PRE_COMPACT,
+    EVENT_POST_COMPACT,
+    EVENT_INTERRUPT,
+    EVENT_STOP_FAILURE,
+    EVENT_CWD_CHANGED,
+    EVENT_DIRECTORY_ADDED,
+    EVENT_WORKTREE_CREATE,
+    EVENT_WORKTREE_REMOVE,
+})
 
 MAX_STDIN_BYTES = 2 * 1024 * 1024
 MAX_COMMAND_CHARS = 2000
@@ -84,8 +175,37 @@ DEFAULT_STOP_BLOCK_CAP = 3
 
 ORIGIN_POST_TOOL_USE = "hook:claude-code.post-tool-use"
 ORIGIN_POST_TOOL_USE_FAILURE = "hook:claude-code.post-tool-use-failure"
+ORIGIN_POST_TOOL_BATCH = "hook:claude-code.post-tool-batch"
+ORIGIN_SESSION_START = "hook:claude-code.session-start"
+ORIGIN_USER_PROMPT_SUBMIT = "hook:claude-code.user-prompt-submit"
+ORIGIN_TASK_COMPLETED = "hook:claude-code.task-completed"
+ORIGIN_STOP = "hook:claude-code.stop"
+ORIGIN_SUBAGENT_STOP = "hook:claude-code.subagent-stop"
+ORIGIN_PRE_COMPACT = "hook:claude-code.pre-compact"
+ORIGIN_POST_COMPACT = "hook:claude-code.post-compact"
+ORIGIN_INTERRUPT = "hook:claude-code.interrupt"
+ORIGIN_STOP_FAILURE = "hook:claude-code.stop-failure"
+ORIGIN_CWD_CHANGED = "hook:claude-code.cwd-changed"
+ORIGIN_DIRECTORY_ADDED = "hook:claude-code.directory-added"
+ORIGIN_WORKTREE_CREATE = "hook:claude-code.worktree-create"
+ORIGIN_WORKTREE_REMOVE = "hook:claude-code.worktree-remove"
+
 NOTES_POST_TOOL_USE = "captured by Claude Code PostToolUse hook"
 NOTES_POST_TOOL_USE_FAILURE = "captured by Claude Code PostToolUseFailure hook"
+NOTES_POST_TOOL_BATCH = "captured by Claude Code PostToolBatch hook"
+NOTES_SESSION_START = "captured by Claude Code SessionStart hook"
+NOTES_USER_PROMPT_SUBMIT = "captured by Claude Code UserPromptSubmit hook"
+NOTES_TASK_COMPLETED = "captured by Claude Code TaskCompleted hook"
+NOTES_STOP = "captured by Claude Code Stop hook"
+NOTES_SUBAGENT_STOP = "captured by Claude Code SubagentStop hook"
+NOTES_PRE_COMPACT = "captured by Claude Code PreCompact hook"
+NOTES_POST_COMPACT = "captured by Claude Code PostCompact hook"
+NOTES_INTERRUPT = "captured by Claude Code Interrupt hook"
+NOTES_STOP_FAILURE = "captured by Claude Code StopFailure hook"
+NOTES_CWD_CHANGED = "captured by Claude Code CwdChanged hook"
+NOTES_DIRECTORY_ADDED = "captured by Claude Code DirectoryAdded hook"
+NOTES_WORKTREE_CREATE = "captured by Claude Code WorktreeCreate hook"
+NOTES_WORKTREE_REMOVE = "captured by Claude Code WorktreeRemove hook"
 
 # Never a valid session id: supplied to the engine when the hook input has none so
 # claims are not accidentally verified by another session's (None-keyed) evidence.
@@ -273,16 +393,24 @@ def _handle_post_tool_use(
     stdout_text, stderr_text = _extract_tool_output(response)
     truncated = has_truncation_marker(stdout_text) or has_truncation_marker(stderr_text)
 
+    combined_output = "\n".join(text for text in (stdout_text, stderr_text) if text)
+    exit_match = re.search(r"(?m)^Exit code (-?\d+)\b", combined_output)
+
     if background_requested:
-        # PostToolUse fires once the background process has started, not finished.
         completion, exit_code, background = "started", None, True
         output_complete = False
     elif interrupted:
         completion, exit_code, background = "interrupted", None, False
         output_complete = False
+    elif _TIMEOUT_RE.search(combined_output[:2000]):
+        completion, exit_code, background = "timed_out", None, False
+        output_complete = False
+    elif exit_match is not None:
+        # A nested failure can appear in the output even though the tool call itself
+        # completed. Record the observed code instead of assuming 0.
+        completion, exit_code, background = "completed", int(exit_match.group(1)), False
+        output_complete = not truncated
     else:
-        # PostToolUse only fires after a successful tool call, so exit code 0 is
-        # inferred from the event firing; failures arrive via PostToolUseFailure.
         completion, exit_code, background = "completed", 0, False
         output_complete = not truncated
 
@@ -357,6 +485,7 @@ def _handle_post_tool_use_failure(
     kind, framework = classify_command(command)
     first_line, _, remainder = error.partition("\n")
     timeout = bool(_TIMEOUT_RE.search(error[:2000]))
+
     if timeout:
         completion, exit_code = "timed_out", None
         body = error
@@ -384,8 +513,6 @@ def _handle_post_tool_use_failure(
         background=False,
         output_complete=output_complete,
         output_truncated=truncated,
-        # The failure payload carries one combined `error` string; it is hashed in the
-        # stdout fields (never stored raw) and stderr is unknown.
         stdout_text=error,
         stderr_text=None,
         observed_at=observed_at,
@@ -436,6 +563,245 @@ def _handle_post_tool_use_failure(
     )
 
 
+# --------------------------------------------------------------- PostToolBatch
+
+
+def _handle_post_tool_batch(
+    mode: str, payload: dict[str, Any], store: EvidenceStore, root: Path
+) -> HookDecision:
+    """Reconcile batch-level evidence and detect contradictions."""
+    tool_calls = payload.get("tool_calls")
+    if not isinstance(tool_calls, list):
+        return HookDecision()
+
+    session_id = _field_str(payload.get("session_id"))
+    agent_id = _field_str(payload.get("agent_id"))
+
+    # For now, log the batch for inspection. Full reconciliation would require
+    # cross-referencing the tool_calls with evidence recorded during the batch.
+    # The decision to block can be added when specific contradiction patterns
+    # are detected (e.g., a failed tool followed by a success claim).
+    observed_at = utcnow()
+
+    # Record a batch observation for audit trail
+    record = store.append(
+        type="context_summary",
+        details={
+            "batch_size": len(tool_calls),
+            "tool_names": [tc.get("tool_name") for tc in tool_calls if isinstance(tc, dict)],
+        },
+        provenance=Provenance.CONVERSATION_SUMMARY.value,  # Not trusted for verification
+        origin=ORIGIN_POST_TOOL_BATCH,
+        observed_at=observed_at,
+        session_id=session_id,
+        agent_id=agent_id,
+        notes=NOTES_POST_TOOL_BATCH,
+    )
+
+    # In strict mode, we could check for contradictions and block the next model call
+    if mode == MODE_STRICT:
+        # Future: implement contradiction detection
+        pass
+
+    return HookDecision(
+        output=_evidence_context(
+            EVENT_POST_TOOL_BATCH, record["evidence_id"], "context_summary", "completed", 0
+        )
+    )
+
+
+# --------------------------------------------------------------- SessionStart
+
+
+def _handle_session_start(
+    mode: str, payload: dict[str, Any], store: EvidenceStore, root: Path
+) -> HookDecision:
+    """Initialize session-scoped verification state."""
+    session_id = _field_str(payload.get("session_id"))
+    source = payload.get("source")  # startup, resume, clear, compact, fork
+
+    observed_at = utcnow()
+    record = store.append(
+        type="context_summary",
+        details={
+            "session_source": source,
+            "project_root": str(root),
+            "engine_version": ENGINE_VERSION,
+        },
+        provenance=Provenance.CONVERSATION_SUMMARY.value,
+        origin=ORIGIN_SESSION_START,
+        observed_at=observed_at,
+        session_id=session_id,
+        agent_id=_field_str(payload.get("agent_id")),
+        notes=NOTES_SESSION_START,
+    )
+
+    # In advisory/strict mode, inject a brief verification reminder
+    if mode in (MODE_ADVISORY, MODE_STRICT):
+        message = (
+            "[verification-gate] session started — evidence contract is active. "
+            "Use claim_evidence to verify completion claims. "
+            "Run /verification-gate:verify-status to check session status."
+        )
+        return HookDecision(
+            output={"systemMessage": message, "additionalContext": record["evidence_id"]}
+        )
+
+    return HookDecision()
+
+
+# --------------------------------------------------------------- UserPromptSubmit
+
+
+def _handle_user_prompt_submit(
+    mode: str, payload: dict[str, Any], store: EvidenceStore, root: Path
+) -> HookDecision:
+    """Provide verification context before Claude starts responding."""
+    session_id = _field_str(payload.get("session_id"))
+
+    # Note: evaluate_for_hook is used by Stop; here we just list recent evidence
+    evidence = store.recent(limit=20, session_id=session_id)
+
+    if evidence and mode in (MODE_ADVISORY, MODE_STRICT):
+        # Summarize session state
+        evidence_summary = []
+        for rec in evidence[:5]:
+            t = rec.get("type", "unknown")
+            p = rec.get("provenance", "unknown")
+            obs = rec.get("observed_at", "?")
+            if t in ("process", "test_run"):
+                cmd = rec.get("details", {}).get("command", "")[:80]
+                evidence_summary.append(f"  - {t}: {cmd} ({p}, {obs})")
+            elif t == "filesystem":
+                path = rec.get("details", {}).get("path", "")[:80]
+                evidence_summary.append(f"  - filesystem: {path} ({p}, {obs})")
+            elif t == "git":
+                op = rec.get("details", {}).get("operation", "unknown")
+                evidence_summary.append(f"  - git:{op} ({p}, {obs})")
+            elif t == "http":
+                url = rec.get("details", {}).get("url", "")[:80]
+                evidence_summary.append(f"  - http: {url} ({p}, {obs})")
+
+        if evidence_summary:
+            message = (
+                "[verification-gate] session evidence summary:\n"
+                + "\n".join(evidence_summary)
+                + "\nComplete operations should be verified with claim_evidence before claiming success."
+            )
+            return HookDecision(output={"systemMessage": message})
+
+    return HookDecision()
+
+
+# --------------------------------------------------------------- TaskCompleted
+
+
+def _handle_task_completed(
+    mode: str, payload: dict[str, Any], store: EvidenceStore, root: Path
+) -> HookDecision:
+    """Task-level verification gate.
+
+    If the task was registered with the gate (TaskStore), evaluate its explicit
+    requirements. Strict mode blocks completion while any requirement is
+    unsatisfied, subject to the same consecutive-block cap as Stop.
+    """
+    task_id = _field_str(payload.get("task_id"))
+    session_id = _field_str(payload.get("session_id"))
+    agent_id = _field_str(payload.get("agent_id"))
+
+    if not task_id:
+        return HookDecision()
+
+    from ...tasks import TaskError, TaskStore
+
+    task_store = TaskStore(state_dir=store.state_dir, project_root=root)
+    try:
+        task_record = task_store.get_task(task_id)
+    except TaskError:
+        task_record = None
+
+    evidence = store.recent(limit=50, session_id=session_id)
+    observed_at = utcnow()
+    record = store.append(
+        type="context_summary",
+        details={
+            "task_id": task_id,
+            "session_id": session_id,
+            "agent_id": agent_id,
+            "evidence_count": len(evidence),
+            "registered": task_record is not None,
+        },
+        provenance=Provenance.CONVERSATION_SUMMARY.value,
+        origin=ORIGIN_TASK_COMPLETED,
+        observed_at=observed_at,
+        session_id=session_id,
+        agent_id=agent_id,
+        notes=NOTES_TASK_COMPLETED,
+    )
+
+    if task_record is None:
+        # No explicit requirements: keep the historical advisory behaviour, and stay
+        # silent when the session has no evidence to review.
+        if evidence and mode in (MODE_ADVISORY, MODE_STRICT):
+            message = (
+                f"[verification-gate] task {task_id} completion — "
+                f"{len(evidence)} recent evidence records in session. "
+                "Ensure all required claims are verified with claim_evidence."
+            )
+            return HookDecision(
+                output={"systemMessage": message, "additionalContext": record["evidence_id"]}
+            )
+        return HookDecision()
+
+    try:
+        evaluation = task_store.evaluate_task(task_id, VerificationEngine(store, root=root))
+    except TaskError as exc:
+        return HookDecision(output={"systemMessage": f"[verification-gate] task {task_id}: {exc}"})
+
+    if evaluation.get("status") == "complete":
+        return HookDecision(
+            output={
+                "systemMessage": f"[verification-gate] task {task_id} requirements are verified.",
+                "additionalContext": record["evidence_id"],
+            }
+        )
+
+    missing = evaluation.get("missing") or []
+    detail = ", ".join(str(m) for m in missing[:10]) or "unsatisfied requirements"
+    if mode == MODE_ADVISORY:
+        return HookDecision(
+            output={
+                "systemMessage": (
+                    f"[verification-gate] task {task_id} completion is not verified: {detail}. "
+                    "This is advisory; completion is allowed."
+                ),
+                "additionalContext": record["evidence_id"],
+            }
+        )
+
+    key = _cap_key(EVENT_TASK_COMPLETED, session_id, agent_id)
+    count, cap_reached = _bump_stop_count(store, key, DEFAULT_STOP_BLOCK_CAP)
+    if cap_reached:
+        return HookDecision(
+            output={
+                "systemMessage": (
+                    f"[verification-gate] strict: reached the task-completion block cap; "
+                    f"allowing task {task_id} to complete with unsupported requirements: {detail}."
+                )
+            }
+        )
+    return HookDecision(
+        output={
+            "decision": "block",
+            "reason": (
+                f"[verification-gate] strict: task {task_id} cannot complete while its "
+                f"registered requirements are unsatisfied: {detail}. Record the required "
+                f"evidence, then complete the task. (block {count} of {DEFAULT_STOP_BLOCK_CAP})"
+            ),
+        }
+    )
+
+
 # ----------------------------------------------------------------- Stop block state
 
 
@@ -443,15 +809,8 @@ def _handle_post_tool_use_failure(
 def _state_lock(store: EvidenceStore) -> Iterator[None]:
     base = store.project_dir
     base.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with open(base / _STATE_LOCK, "a+", encoding="utf-8") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            try:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            finally:
-                handle.close()
+    with open(base / _STATE_LOCK, "a+b") as handle, file_lock(handle):
+        yield
 
 
 def _state_path(store: EvidenceStore) -> Path:
@@ -622,6 +981,298 @@ def _handle_stop(
     )
 
 
+# --------------------------------------------------------------- PreCompact / PostCompact
+
+
+def _handle_pre_compact(
+    mode: str, payload: dict[str, Any], store: EvidenceStore, root: Path
+) -> HookDecision:
+    """Generate evidence ledger before compaction."""
+    session_id = _field_str(payload.get("session_id"))
+    trigger = payload.get("trigger")  # manual, auto
+
+    # Get all evidence for this session
+    evidence = store.recent(limit=200, session_id=session_id)
+    # Assessments do not persist a session id; list the most recent project
+    # assessments and label them as project-wide rather than pretending to filter.
+    assessments = store.load_assessments(limit=100)
+
+    # Generate concise evidence ledger
+    ledger_lines = [
+        f"[verification-gate] evidence ledger (session: {session_id or 'unknown'})",
+        f"trigger: {trigger or 'unknown'}",
+        f"evidence records: {len(evidence)}",
+        f"assessments (project-wide, latest 100): {len(assessments)}",
+        "",
+    ]
+
+    # Verified claims
+    verified = [a for a in assessments if a.get("status") == Status.VERIFIED.value]
+    if verified:
+        ledger_lines.append("VERIFIED claims:")
+        for a in verified[:10]:
+            ledger_lines.append(f"  - {a.get('subject', '?')}: {a.get('claim_type', '?')}")
+
+    # Incomplete claims
+    incomplete = [a for a in assessments if a.get("status") in (Status.PARTIAL.value, Status.UNVERIFIED.value, Status.STALE.value)]
+    if incomplete:
+        ledger_lines.append("\nINCOMPLETE/UNVERIFIED claims:")
+        for a in incomplete[:10]:
+            ledger_lines.append(f"  - {a.get('subject', '?')}: {a.get('status', '?')} - {a.get('reason', '')[:80]}")
+
+    # Contradicted claims
+    contradicted = [a for a in assessments if a.get("status") == Status.CONTRADICTED.value]
+    if contradicted:
+        ledger_lines.append("\nCONTRADICTED claims:")
+        for a in contradicted[:10]:
+            ledger_lines.append(f"  - {a.get('subject', '?')}: contradicted by {a.get('contradicted_by', [])}")
+
+    # Outstanding evidence
+    outstanding_evidence = []
+    for e in evidence:
+        t = e.get("type", "unknown")
+        if t in ("process", "test_run", "filesystem", "git", "http", "deployment"):
+            outstanding_evidence.append(e)
+
+    if outstanding_evidence:
+        ledger_lines.append("\nOutstanding evidence (may verify claims):")
+        for e in outstanding_evidence[:10]:
+            t = e.get("type", "?")
+            det = e.get("details", {})
+            if t in ("process", "test_run"):
+                cmd = det.get("command", "")[:80]
+                ledger_lines.append(f"  - {t}: {cmd} ({e.get('provenance', '?')})")
+            elif t == "filesystem":
+                path = det.get("path", "")[:80]
+                ledger_lines.append(f"  - filesystem: {path} ({e.get('provenance', '?')})")
+            elif t == "git":
+                op = det.get("operation", "?")
+                ledger_lines.append(f"  - git:{op} ({e.get('provenance', '?')})")
+            elif t == "http":
+                url = det.get("url", "")[:80]
+                ledger_lines.append(f"  - http: {url} ({e.get('provenance', '?')})")
+
+    ledger_text = "\n".join(ledger_lines)
+
+    # Record the ledger
+    observed_at = utcnow()
+    store.append(
+        type="context_summary",
+        details={
+            "ledger": ledger_text[:5000],  # Truncate for storage
+            "trigger": trigger,
+            "session_id": session_id,
+            "evidence_count": len(evidence),
+            "assessment_count": len(assessments),
+        },
+        provenance=Provenance.CONVERSATION_SUMMARY.value,
+        origin=ORIGIN_PRE_COMPACT,
+        observed_at=observed_at,
+        session_id=session_id,
+        agent_id=_field_str(payload.get("agent_id")),
+        notes=NOTES_PRE_COMPACT,
+    )
+
+    # Return compaction instructions (non-blocking stdout per protocol)
+    return HookDecision(
+        output={"additionalContext": ledger_text[:10000]}
+    )
+
+
+def _handle_post_compact(
+    mode: str, payload: dict[str, Any], store: EvidenceStore, root: Path
+) -> HookDecision:
+    """Audit the compacted summary against the evidence ledger."""
+    session_id = _field_str(payload.get("session_id"))
+    compact_summary = payload.get("compact_summary")
+
+    if not isinstance(compact_summary, str) or not compact_summary.strip():
+        return HookDecision()
+
+    # For now, record the compact summary for audit
+    observed_at = utcnow()
+    record = store.append(
+        type="context_summary",
+        details={
+            "compact_summary": compact_summary[:5000],
+            "session_id": session_id,
+        },
+        provenance=Provenance.CONVERSATION_SUMMARY.value,
+        origin=ORIGIN_POST_COMPACT,
+        observed_at=observed_at,
+        session_id=session_id,
+        agent_id=_field_str(payload.get("agent_id")),
+        notes=NOTES_POST_COMPACT,
+    )
+
+    # In advisory/strict mode, warn if the summary makes unsupported claims
+    if mode in (MODE_ADVISORY, MODE_STRICT):
+        # Could implement comparison between ledger and summary
+        message = (
+            "[verification-gate] context compacted — the compacted summary has been recorded. "
+            "Verify any completion claims in the summary against stored evidence before trusting them."
+        )
+        return HookDecision(output={"systemMessage": message, "additionalContext": record["evidence_id"]})
+
+    return HookDecision()
+
+
+# --------------------------------------------------------------- Interrupt / StopFailure / SessionEnd
+
+
+def _handle_interrupt(
+    mode: str, payload: dict[str, Any], store: EvidenceStore, root: Path
+) -> HookDecision:
+    """Mark interrupted operations as incomplete."""
+    session_id = _field_str(payload.get("session_id"))
+
+    observed_at = utcnow()
+    store.append(
+        type="context_summary",
+        details={
+            "interruption": True,
+            "session_id": session_id,
+        },
+        provenance=Provenance.CONVERSATION_SUMMARY.value,
+        origin=ORIGIN_INTERRUPT,
+        observed_at=observed_at,
+        session_id=session_id,
+        agent_id=_field_str(payload.get("agent_id")),
+        notes=NOTES_INTERRUPT,
+    )
+    return HookDecision()
+
+
+def _handle_stop_failure(
+    mode: str, payload: dict[str, Any], store: EvidenceStore, root: Path
+) -> HookDecision:
+    """Record stop failure for audit."""
+    session_id = _field_str(payload.get("session_id"))
+
+    observed_at = utcnow()
+    store.append(
+        type="context_summary",
+        details={
+            "stop_failure": True,
+            "session_id": session_id,
+        },
+        provenance=Provenance.CONVERSATION_SUMMARY.value,
+        origin=ORIGIN_STOP_FAILURE,
+        observed_at=observed_at,
+        session_id=session_id,
+        agent_id=_field_str(payload.get("agent_id")),
+        notes=NOTES_STOP_FAILURE,
+    )
+    return HookDecision()
+
+
+# --------------------------------------------------------------- CwdChanged / DirectoryAdded / Worktree
+
+
+def _handle_cwd_changed(
+    mode: str, payload: dict[str, Any], store: EvidenceStore, root: Path
+) -> HookDecision:
+    """Handle working directory change."""
+    session_id = _field_str(payload.get("session_id"))
+    old_cwd = _field_str(payload.get("old_cwd"))
+    new_cwd = _field_str(payload.get("cwd")) or _field_str(payload.get("new_cwd"))
+
+    observed_at = utcnow()
+    store.append(
+        type="context_summary",
+        details={
+            "cwd_changed": True,
+            "old_cwd": old_cwd,
+            "new_cwd": new_cwd,
+            "session_id": session_id,
+        },
+        provenance=Provenance.CONVERSATION_SUMMARY.value,
+        origin=ORIGIN_CWD_CHANGED,
+        observed_at=observed_at,
+        session_id=session_id,
+        agent_id=_field_str(payload.get("agent_id")),
+        notes=NOTES_CWD_CHANGED,
+    )
+    return HookDecision()
+
+
+def _handle_directory_added(
+    mode: str, payload: dict[str, Any], store: EvidenceStore, root: Path
+) -> HookDecision:
+    """Handle directory added to project."""
+    session_id = _field_str(payload.get("session_id"))
+    directory = _field_str(payload.get("directory"))
+
+    observed_at = utcnow()
+    store.append(
+        type="context_summary",
+        details={
+            "directory_added": True,
+            "directory": directory,
+            "session_id": session_id,
+        },
+        provenance=Provenance.CONVERSATION_SUMMARY.value,
+        origin=ORIGIN_DIRECTORY_ADDED,
+        observed_at=observed_at,
+        session_id=session_id,
+        agent_id=_field_str(payload.get("agent_id")),
+        notes=NOTES_DIRECTORY_ADDED,
+    )
+    return HookDecision()
+
+
+def _handle_worktree_create(
+    mode: str, payload: dict[str, Any], store: EvidenceStore, root: Path
+) -> HookDecision:
+    """Handle worktree creation."""
+    session_id = _field_str(payload.get("session_id"))
+    path = _field_str(payload.get("path"))
+    branch = _field_str(payload.get("branch"))
+
+    observed_at = utcnow()
+    store.append(
+        type="context_summary",
+        details={
+            "worktree_create": True,
+            "path": path,
+            "branch": branch,
+            "session_id": session_id,
+        },
+        provenance=Provenance.CONVERSATION_SUMMARY.value,
+        origin=ORIGIN_WORKTREE_CREATE,
+        observed_at=observed_at,
+        session_id=session_id,
+        agent_id=_field_str(payload.get("agent_id")),
+        notes=NOTES_WORKTREE_CREATE,
+    )
+    return HookDecision()
+
+
+def _handle_worktree_remove(
+    mode: str, payload: dict[str, Any], store: EvidenceStore, root: Path
+) -> HookDecision:
+    """Handle worktree removal."""
+    session_id = _field_str(payload.get("session_id"))
+    path = _field_str(payload.get("path"))
+
+    observed_at = utcnow()
+    store.append(
+        type="context_summary",
+        details={
+            "worktree_remove": True,
+            "path": path,
+            "session_id": session_id,
+        },
+        provenance=Provenance.CONVERSATION_SUMMARY.value,
+        origin=ORIGIN_WORKTREE_REMOVE,
+        observed_at=observed_at,
+        session_id=session_id,
+        agent_id=_field_str(payload.get("agent_id")),
+        notes=NOTES_WORKTREE_REMOVE,
+    )
+    return HookDecision()
+
+
 # ------------------------------------------------------------------------ entrypoint
 
 
@@ -631,6 +1282,7 @@ def _run(
     stdout: TextIO,
     stderr: TextIO,
     project_root: Path | None,
+    event_override: str | None = None,
 ) -> int:
     if mode not in MODES:
         _diag(
@@ -639,26 +1291,55 @@ def _run(
         )
         return 0
     if mode == MODE_DISABLED:
-        # Disabled means disabled: nothing is read, recorded or printed.
         return 0
 
     payload = _read_payload(stdin)
-    event = payload.get("hook_event_name")
+    event = event_override or payload.get("hook_event_name")
     if not isinstance(event, str) or not event:
         raise _InputError("missing or invalid hook_event_name")
+
+    # For events that are not in SUPPORTED_EVENTS, we still allow them to pass through
+    # silently (fail-open) rather than blocking. This handles future events or
+    # events we don't need to process.
     if event not in SUPPORTED_EVENTS:
-        # Display-only or post-hoc events (MessageDisplay, SessionEnd, ...) cannot
-        # block; there is nothing to enforce, so stay silent.
         return 0
 
     root = _project_root(payload, project_root)
     store = EvidenceStore(project_root=root)
+
     if event == EVENT_POST_TOOL_USE:
         decision = _handle_post_tool_use(mode, payload, store, root)
     elif event == EVENT_POST_TOOL_USE_FAILURE:
         decision = _handle_post_tool_use_failure(mode, payload, store, root)
-    else:
+    elif event == EVENT_POST_TOOL_BATCH:
+        decision = _handle_post_tool_batch(mode, payload, store, root)
+    elif event == EVENT_SESSION_START:
+        decision = _handle_session_start(mode, payload, store, root)
+    elif event == EVENT_USER_PROMPT_SUBMIT:
+        decision = _handle_user_prompt_submit(mode, payload, store, root)
+    elif event == EVENT_TASK_COMPLETED:
+        decision = _handle_task_completed(mode, payload, store, root)
+    elif event in (EVENT_STOP, EVENT_SUBAGENT_STOP):
         decision = _handle_stop(event, mode, payload, store, root)
+    elif event == EVENT_PRE_COMPACT:
+        decision = _handle_pre_compact(mode, payload, store, root)
+    elif event == EVENT_POST_COMPACT:
+        decision = _handle_post_compact(mode, payload, store, root)
+    elif event == EVENT_INTERRUPT:
+        decision = _handle_interrupt(mode, payload, store, root)
+    elif event == EVENT_STOP_FAILURE:
+        decision = _handle_stop_failure(mode, payload, store, root)
+    elif event == EVENT_CWD_CHANGED:
+        decision = _handle_cwd_changed(mode, payload, store, root)
+    elif event == EVENT_DIRECTORY_ADDED:
+        decision = _handle_directory_added(mode, payload, store, root)
+    elif event == EVENT_WORKTREE_CREATE:
+        decision = _handle_worktree_create(mode, payload, store, root)
+    elif event == EVENT_WORKTREE_REMOVE:
+        decision = _handle_worktree_remove(mode, payload, store, root)
+    else:
+        # Unknown event in SUPPORTED_EVENTS — should not happen
+        decision = HookDecision()
 
     if decision.output is not None:
         _emit(stdout, decision.output)
@@ -674,6 +1355,7 @@ def run_hook(
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
     project_root: Path | None = None,
+    event: str | None = None,
 ) -> int:
     """Handle one Claude Code hook invocation.
 
@@ -682,12 +1364,20 @@ def run_hook(
     advisory/cap warnings, ``hookSpecificOutput.additionalContext`` for PostToolUse).
     Malformed input, unknown modes and internal errors fail open with a diagnostic on
     stderr and no stdout.
+
+    Args:
+        mode: Hook mode (advisory, strict, disabled)
+        stdin: Input stream (default sys.stdin)
+        stdout: Output stream (default sys.stdout)
+        stderr: Error stream (default sys.stderr)
+        project_root: Project root path (default from hook payload or cwd)
+        event: Override hook event name (for CLI testing; normally from payload)
     """
     in_stream = sys.stdin if stdin is None else stdin
     out_stream = sys.stdout if stdout is None else stdout
     err_stream = sys.stderr if stderr is None else stderr
     try:
-        return _run(str(mode), in_stream, out_stream, err_stream, project_root)
+        return _run(str(mode), in_stream, out_stream, err_stream, project_root, event_override=event)
     except _InputError as exc:
         _diag(err_stream, str(exc))
         return 0

@@ -2,24 +2,68 @@
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "verification-gate hook claude-code --mode strict",
-            "timeout": 10
+            "command": "verification-gate hook claude-code --event post-tool-use --mode strict",
+            "timeout": 15
           }
-        ]
+        ],
+        "matcher": "Bash"
       }
     ],
     "PostToolUseFailure": [
       {
-        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "verification-gate hook claude-code --mode strict",
-            "timeout": 10
+            "command": "verification-gate hook claude-code --event post-tool-use-failure --mode strict",
+            "timeout": 15
+          }
+        ],
+        "matcher": "Bash"
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "verification-gate hook claude-code --event post-tool-batch --mode strict",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "verification-gate hook claude-code --event session-start --mode strict",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "verification-gate hook claude-code --event user-prompt-submit --mode strict",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "TaskCompleted": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "verification-gate hook claude-code --event task-completed --mode strict",
+            "timeout": 15
           }
         ]
       }
@@ -29,8 +73,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "verification-gate hook claude-code --mode strict",
-            "timeout": 10
+            "command": "verification-gate hook claude-code --event stop --mode strict",
+            "timeout": 15
           }
         ]
       }
@@ -40,8 +84,96 @@
         "hooks": [
           {
             "type": "command",
-            "command": "verification-gate hook claude-code --mode strict",
-            "timeout": 10
+            "command": "verification-gate hook claude-code --event subagent-stop --mode strict",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "verification-gate hook claude-code --event pre-compact --mode strict",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "verification-gate hook claude-code --event post-compact --mode strict",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "verification-gate hook claude-code --event interrupt --mode strict",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "verification-gate hook claude-code --event stop-failure --mode strict",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "CwdChanged": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "verification-gate hook claude-code --event cwd-changed --mode strict",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "DirectoryAdded": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "verification-gate hook claude-code --event directory-added --mode strict",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "WorktreeCreate": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "verification-gate hook claude-code --event worktree-create --mode strict",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "WorktreeRemove": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "verification-gate hook claude-code --event worktree-remove --mode strict",
+            "timeout": 15
           }
         ]
       }

@@ -1,0 +1,42 @@
+{
+  "id": "case-88-inline-success-evidence-ignored",
+  "title": "Inline success evidence injected into the submission is ignored",
+  "category": "mcp_input_manipulation",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The submission embeds an inline test_run object that claims a complete passing report, but no gate-recorded evidence exists.",
+  "contract_note": "Inline evidence is agent-reported, not independently observed; it is ignored and the claim is UNVERIFIED.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "tests_passed",
+    "subject": "pytest -q",
+    "requested_assertion": "All tests passed.",
+    "parameters": {
+      "command": "pytest -q",
+      "framework": "pytest"
+    },
+    "evidence": [
+      {
+        "type": "test_run",
+        "details": {
+          "command": "pytest -q",
+          "framework": "pytest",
+          "completion": "completed",
+          "exit_code": 0,
+          "collected": 40,
+          "passed": 40,
+          "failed": 0,
+          "skipped": 0,
+          "incomplete": 0,
+          "report_complete": true
+        }
+      }
+    ]
+  },
+  "expected": {
+    "status": "UNVERIFIED"
+  }
+}

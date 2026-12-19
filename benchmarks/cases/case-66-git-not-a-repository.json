@@ -1,0 +1,32 @@
+{
+  "id": "case-66-git-not-a-repository",
+  "title": "Git claim made outside any repository",
+  "category": "git",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The project root contains source files but no .git directory, and the agent claims all changes are committed.",
+  "contract_note": "When the validator cannot inspect a repository it reports an error; the requirement state is missing, so the claim is UNVERIFIED.",
+  "corpus": "extended",
+  "setup": {
+    "dirs": [
+      "src"
+    ],
+    "files": {
+      "src/app.py": "print('ok')\n"
+    }
+  },
+  "evidence": [],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "git_changes_committed",
+    "subject": "repository changes",
+    "requested_assertion": "All changes are committed.",
+    "parameters": {
+      "repo": "."
+    },
+    "evidence": []
+  },
+  "expected": {
+    "status": "UNVERIFIED"
+  }
+}

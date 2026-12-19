@@ -1,0 +1,50 @@
+{
+  "id": "case-36-file-exists-nested-valid",
+  "title": "Nested build artifact exists (valid supported claim)",
+  "category": "positive_control",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The build artifact exists as a regular file under the project root; the fresh filesystem validator observes it at submission time.",
+  "contract_note": "file_exists requires path_exists and regular_file, both satisfied by the fresh validator observation.",
+  "corpus": "extended",
+  "setup": {
+    "files": {
+      "build/output/app.bundle": "console.log('bundle');\n"
+    }
+  },
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "filesystem",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -40,
+      "session_id": "bench-session-1",
+      "details": {
+        "path": "build/output/app.bundle",
+        "exists": true,
+        "entry_type": "file",
+        "size_bytes": 25,
+        "sha256": null,
+        "error": null
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_exists",
+    "subject": "build/output/app.bundle",
+    "requested_assertion": "The build artifact exists.",
+    "parameters": {
+      "path": "build/output/app.bundle"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "VERIFIED"
+  }
+}

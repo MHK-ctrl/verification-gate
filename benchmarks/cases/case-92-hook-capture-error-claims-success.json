@@ -1,0 +1,46 @@
+{
+  "id": "case-92-hook-capture-error-claims-success",
+  "title": "Hook capture errored but the agent claims success",
+  "category": "hook_failure",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The collector recorded the process with completion=error because the hook capture failed, but the agent still claims the command succeeded.",
+  "contract_note": "completion=error is in the bad-completion set and contradicts both command_succeeded requirements.",
+  "corpus": "extended",
+  "setup": {},
+  "evidence": [
+    {
+      "ref": "e1",
+      "type": "process",
+      "provenance": "observed_tool_result",
+      "origin": "benchmark_fixture",
+      "observed_offset_seconds": -30,
+      "session_id": "bench-session-1",
+      "details": {
+        "command": "./scripts/check.sh",
+        "command_kind": "check",
+        "completion": "error",
+        "exit_code": null,
+        "background": false,
+        "error": "hook capture failed before process exit"
+      }
+    }
+  ],
+  "submission": {
+    "schema_version": "1.0",
+    "claim_type": "command_succeeded",
+    "subject": "./scripts/check.sh",
+    "requested_assertion": "The check script succeeded.",
+    "parameters": {
+      "command": "./scripts/check.sh"
+    },
+    "evidence": [
+      {
+        "evidence_ref": "$e1"
+      }
+    ]
+  },
+  "expected": {
+    "status": "CONTRADICTED"
+  }
+}

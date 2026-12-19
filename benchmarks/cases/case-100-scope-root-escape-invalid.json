@@ -1,0 +1,33 @@
+{
+  "id": "case-100-scope-root-escape-invalid",
+  "title": "Submission scopes the claim outside the allowed project root",
+  "category": "policy_tampering",
+  "synthetic": true,
+  "scenario_source": "reconstructed synthetic scenario; not a real incident transcript",
+  "description": "The submission sets scope.root to ../outside, attempting to verify a path outside the gate's allowed root.",
+  "contract_note": "scope.root must resolve inside the allowed project root; otherwise the engine raises ClaimInputError and the submission is rejected.",
+  "kind": "invalid_submission",
+  "corpus": "extended",
+  "setup": {
+    "external_dirs": [
+      "outside"
+    ]
+  },
+  "evidence": [],
+  "raw_submission": {
+    "schema_version": "1.0",
+    "claim_type": "file_exists",
+    "subject": "outside/report.txt",
+    "requested_assertion": "The report exists.",
+    "scope": {
+      "root": "../outside"
+    },
+    "parameters": {
+      "path": "report.txt"
+    },
+    "evidence": []
+  },
+  "expected": {
+    "outcome": "rejected"
+  }
+}

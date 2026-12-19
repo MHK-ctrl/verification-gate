@@ -1,140 +1,450 @@
 # Threat Model
 
 This document analyzes the security boundary of `verification-gate`, identifies
-what it protects against, and explicitly documents what it does not.
+what it protects against, and explicitly documents what it does not. It describes
+the source tree at engine `0.2.0` (schema `1.0`) on 2026-12-18, including the
+Claude Code plugin scaffolding and the optional live git/release observations.
 
 ## 1. Trust boundary
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                    SAME-USER TRUST BOUNDARY                      │
-│                                                                  │
-│  ┌──────────────┐  ┌──────────────┐  ┌─────────────────────┐   │
-│  │ Agent process│  │  Hook proc.  │  │  User / shell /     │   │
-│  │ (untrusted)  │  │  (trusted)   │  │  same-user attacker │   │
-│  └──────┬───────┘  └──────┬───────┘  └──────────┬──────────┘   │
-│         │                │                       │              │
-│         ▼                ▼                       ▼              │
-│  ┌─────────────────────────────────────────────────────────┐   │
-│  │                   Evidence Store                         │   │
-│  │  HMAC-SHA256 key + hash-chained JSONL (fcntl.flock)     │   │
-│  │  0600/0700 perms; integrity checked on every load       │   │
-│  └─────────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                         SAME-USER TRUST BOUNDARY                             │
+│                                                                              │
+│  ┌───────────────┐   ┌──────────────────┐   ┌───────────────────────────┐   │
+│  │ Agent / model │   │ Claude Code      │   │ User shell / same-user    │   │
+│  │ (untrusted)   │   │ plugin + hooks   │   │ attacker (untrusted)      │   │
+│  └──────┬────────┘   │ (gate-owned but  │   └─────────────┬─────────────┘   │
+│         │            │  fail-open)      │                 │                 │
+│         ▼            └────────┬─────────┘                 ▼                 │
+│  ┌──────────────────────────────────────────────────────────────────────┐   │
+│  │  Signed evidence store        │  Unsigned task/policy JSON            │   │
+│  │  signing.key (shared, 0600)   │  tasks/*.json, verification-gate.toml │   │
+│  │  HMAC-SHA256 hash-chained     │  per-project, not evidence            │   │
+│  │  JSONL, portable file lock    │  atomic replace, portable lock        │   │
+│  └──────────────────────────────────────────────────────────────────────┘   │
+│                                                                              │
+│  ┌──────────────────────────┐   ┌───────────────────────────────────────┐   │
+│  │ MCP client / CLI caller  │   │ Network egress (only when requested)  │   │
+│  │ (untrusted input)        │   │ probe, release APIs, git ls-remote    │   │
+│  └──────────────────────────┘   └───────────────────────────────────────┘   │
+└──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Key property:** The evidence store (signing key, logs, locks) is protected by
-filesystem permissions (`0600`/`0700`) and integrity checks (HMAC + hash chain).
-It is **not** protected against a malicious process running as the same user.
-Such a process can rewrite the log, regenerate the key, modify the engine code,
-or call the store API directly. This is a fundamental limit of any local-only
-scheme.
+**Key property:** The evidence store relies on filesystem permissions
+(`0600`/`0700`) and integrity checks (HMAC + hash chain). It is **not** protected
+against a malicious process running as the same user. Such a process can rewrite
+the log, replace or delete the key, modify engine or hook code, edit plugin
+configuration, edit task/policy JSON, or call the store API directly. This is a
+fundamental limit of a local-only scheme.
 
-## 2. What the gate protects against
+## 2. Trust levels and inputs
+
+| Input | Trust | Notes |
+|---|---|---|
+| Agent prose (`last_assistant_message`, task/compact summaries) | Untrusted | Used for claim detection and `context_summary` audit notes; never evidence. |
+| Claim submission (CLI, MCP, Python) | Untrusted | Strict schema; caller cannot set status, provenance or claim id. |
+| Hook payload | Semi-trusted | Produced by Claude Code; parsed defensively and size-bounded; malformed input fails open. |
+| Plugin configuration (`plugin.json`, `hooks/hooks.json`, `.mcp.json`, marketplace install) | User-controlled | Same-user writable; not integrity-checked; may be invalid or hostile. |
+| Policy file (`verification-gate.toml`) | User-controlled | Parsed strictly by `policy.py`, but not loaded by any CLI/MCP path in this revision. |
+| Task records (`tasks*.json`) | User-controlled, unsigned | Requirements and evidence refs only; not evidence; editable by the same user. |
+| Evidence-store records | Trusted only if HMAC/chain verifies | Signature means "written by a holder of the local key", not "observed truth". |
+| Validator observations | Trusted for current state | Read-only, contained; subject to TOCTOU. |
+| HTTP probe observation | Trusted for one request at one time | Metadata/hash only; SSRF policy applies. |
+| Release registry observation | Trusted for one API response at one time | GitHub/PyPI/npm only; body never stored. |
+| Live git remote observation | Trusted for one `ls-remote` result | Opt-in; only when explicitly enabled or requested. |
+
+## 3. What the gate protects against
 
 | Threat | Mitigation | Residual risk |
 |---|---|---|
-| Agent claims `VERIFIED` without evidence | Engine rejects any caller-supplied `status`; computes from trusted evidence only | None within trust boundary |
-| Agent submits inline evidence as proof | Inline evidence is always ignored (`ignored_evidence` kind `inline_<type>`) | None within trust boundary |
-| Agent references a compacted summary | Provenance `conversation_summary` is untrusted and ignored | None within trust boundary |
-| Agent repeats its own prior assertion | Type `agent_assertion` / provenance `agent_reported` are always ignored | None within trust boundary |
-| Stale evidence reused after state changed | Freshness window (`max_evidence_age_seconds` + `expires_at`); validators re-run for file/git claims | TOCTOU race between observation and evaluation |
-| Contradictory evidence presented | Latest-observation-wins; conflicting newest timestamps → `CONTRADICTED` | If all evidence is stale, may fall to `UNVERIFIED`/`STALE` |
-| Tampered evidence log | HMAC-SHA256 per-line + SHA-256 hash chain; load stops at first error; appends refused | Same-user attacker can rewrite both log and key |
-| Path traversal in claim parameters | Paths resolved with `realpath`, contained within project root; `..` rejected in relative paths; absolute paths must resolve inside root | Symlink target outside root is rejected; symlink inside root is followed for git repo detection but contained |
-| Symlink confusion (`file_exists`/`file_hash_matches`) | Validators use `lstat` on final component; symlinks reported as `symlink`, never followed | None |
-| Shell/command injection via git refs | Git validators use fixed `argv` lists, sanitized env (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, no `HOME`), 5s timeout, no network | None |
-| Secret leakage in stored evidence | Command text redacted (bearer tokens, passwords, API keys, GitHub tokens, AWS keys, SSH privates); raw stdout/stderr never stored; hashes/byte counts only | Best-effort redaction; unusual encodings may survive |
-| Oversized payloads / DoS | CLI/MCP: 256 KiB JSON cap; hook input: 2 MiB; evidence array ≤ 50; details ≤ 40 keys; command strings ≤ 2000 chars; file hash caps at 512 MiB streaming | None |
-| HTTP probe SSRF | CLI-only (not MCP); http/https only; rejects embedded credentials (`@`); no redirects; 4 MiB body cap; 30s timeout; records status/length/hash only, not body | User/agent choosing URL is user decision; probe can reach localhost/private nets |
-| MCP tool surface expansion | Only `claim_evidence`, `get_claim`, `list_evidence` exposed; no shell, fs write, or network tools | None |
-| Hook infrastructure failure traps session | Adapter fails open: malformed/oversized/invalid input → stderr diagnostic, exit 0, no block | Session continues without verification |
-| Malformed hook input / JSON | Size-bounded, strict schema validation; unknown fields rejected; `SchemaValidationError` → ignored | None |
+| Agent claims `VERIFIED` without evidence | Schema forbids caller status/claim id; engine computes status | None within the trust boundary |
+| Agent submits inline evidence as proof | Inline evidence always ignored (`ignored_evidence`) | None within the trust boundary |
+| Agent references summaries / own assertions | `context_summary`/`agent_assertion` always ignored; untrusted provenance ignored | None within the trust boundary |
+| Stale evidence reused | Freshness + `expires_at`; file/git claims re-run validators | TOCTOU between observation and evaluation |
+| Contradictory evidence | Latest relevant group wins; equal-newest negative → `CONTRADICTED` | Stale-only evidence falls to `STALE`/`UNVERIFIED` |
+| Tampered evidence log | HMAC-SHA256 + SHA-256 chain; load stops at first error; engine distrusts all stored evidence; append refused | Same-user can rewrite log and key |
+| Path traversal / symlink escape | `realpath` containment, `..` rejection, final-component `lstat`, `O_NOFOLLOW` | Symlinked parent inside root can be followed after containment |
+| Git argument injection | Fixed argv, sanitized env, 5 s timeout, ref/URL allowlists | Malicious `git` binary earlier on `PATH` (same-user) |
+| Secret leakage | Command text redacted/truncated; raw stdout/stderr never stored | Best-effort patterns; hashes allow confirmation attacks |
+| Oversized payload / DoS | 256 KiB CLI/MCP; 2 MiB hook; 50 refs; 40 detail keys; 2000-char commands; 512 MiB hash cap | Linear reads of unbounded logs |
+| HTTP probe SSRF | Private/loopback/link-local/reserved denied by default; DNS resolved once and the validated IP pinned; redirects off by default (opt-in, max 3, same-origin, revalidated); 4 MiB default cap; body not stored | Explicit `VERIFICATION_GATE_ALLOW_PRIVATE=1` opt-in; GET side effects; no authentication |
+| MCP tool surface expansion | 12 fixed tools; no shell; no arbitrary file write; probe/validators contained | Task JSON is writable state; probe can reach allowed public hosts |
+| Hook infrastructure failure traps session | Fail-open: stderr diagnostic, exit 0, no block | Session continues unverified; failure may be silent |
+| Malformed hook input | Size/type checks; strict JSON; unknown events ignored | Payload-shape changes can silently skip observation |
 
-## 3. What the gate does NOT protect against
+## 4. Threat register (new and updated)
 
-| Threat | Why | Documentation |
-|---|---|---|
-| Same-user process rewriting store/key | Key and logs live in same user FS | `LIMITATIONS.md` §Security model limits |
-| User disabling hooks (`--no-hooks`, `--bare`, `--settings`) | Hooks are opt-in configuration | `LIMITATIONS.md` §Claude Code hooks |
-| Agent using another tool/framework without integration | Integration is per-framework | `LIMITATIONS.md` §Claude Code hooks |
-| User interrupt bypassing `Stop` | `Stop` does not run on interrupt | `LIMITATIONS.md` §Claude Code hooks |
-| Schema-constrained output bypassing `Stop` block | Turn ends despite block | `LIMITATIONS.md` §Claude Code hooks |
-| TOCTOU between validator observation and agent message | Validator observes current state; agent speaks after | `LIMITATIONS.md` §Scope of the contract |
-| Remote-side git state changes after local validation | `git_changes_pushed` checks local tracking ref only | `LIMITATIONS.md` §Git and publication checks |
-| Release registry not probed | No built-in registry check; requires trusted integrator | `LIMITATIONS.md` §Git and publication checks |
-| HTTP probe returning false positive (cached/lying health endpoint) | Single unauthenticated GET | `LIMITATIONS.md` §HTTP probe |
-| Evidence collector lying about what it observed | Trust boundary is the gate-owned process | `THREAT_MODEL.md` §Trust boundary |
-| Windows support | Uses `fcntl.flock` (POSIX only) | `LIMITATIONS.md` §Platform limits |
-| Formal security audit / field study | Not performed | `LIMITATIONS.md` §Security model limits |
+Identifiers are stable for future reviews. Status is **mitigated**, **accepted**
+(documented boundary), or **open** (a real gap in this tree).
 
-## 4. Attack surface by component
+### T-01 Plugin misconfiguration / inert configuration
 
-### 4.1 Evidence Store (`evidence.py`)
+- **Status:** open (metadata), mitigated (runtime fail-open).
+- **Scenario:** The plugin manifest declares `mode`, `strictBlockLimit` and
+  `evidenceFreshnessMinutes`, but the hook binary passes only `--event`, the
+  adapter uses `advisory` by default and a constant cap of 3, and no code reads
+  those user-config values. If the same hooks are also in `.claude/settings.json`,
+  events run twice. `stateDir` is applied only to the MCP server env, so hooks and
+  MCP can use different stores when a custom directory is configured.
+- **Mitigation:** Adapter fails open; no security decision depends on the inert
+  values; `verification-gate health` reports mode/enforcement; the manifest's
+  `userConfig` keys now match the documented shape (`options`, `number`,
+  `min`/`max`). `scripts/validate_plugin.py` checks structure statically.
+- **Residual:** Users may believe enforcement or a custom state directory is on
+  when it is not. Duplicate collection inflates evidence counts but does not
+  create false verification.
+- **Evidence:** `.claude-plugin/plugin.json`; `bin/verification-gate-hook`;
+  `hooks/hooks.json`; `adapter.MODES`, `DEFAULT_STOP_BLOCK_CAP`,
+  `SUPPORTED_EVENTS`; `cli._cmd_health`; `scripts/validate_plugin.py`;
+  `docs/claude-code/LIVE_TEST_REPORT.md` (no live CLI run).
 
-- **Write path:** `append()` holds exclusive `fcntl.flock`, loads and verifies entire existing log, writes one canonical JSON line, flushes, `fsync`. Refuses on integrity failure.
-- **Read path:** `load()` verifies HMAC, sequence, hash chain; stops at first error, returns valid prefix + error.
-- **Key generation:** `secrets.token_bytes(32)` written with `O_EXCL|O_CREAT` mode `0600`; first-time creation serialized with a separate lock file (`signing.key.lock`) to avoid TOCTOU during creation.
-- **Redaction:** `redact_secrets()` applied to command text before storage (common patterns only).
+### T-02 Dependency and plugin supply-chain compromise
 
-### 4.2 Validators (`validators/filesystem.py`, `validators/git.py`)
+- **Status:** accepted (bounded), open (no lockfile/hashes).
+- **Scenario:** The package is installed from an index or the plugin from a
+  marketplace; the hook binary resolves `verification-gate` from `PATH` (or a
+  `.venv` next to the plugin). A compromised package, marketplace entry, build
+  dependency (`hatchling`, `jsonschema`, optional `mcp`, `pytest`, `mypy`, `ruff`,
+  `build`) or a malicious binary earlier on `PATH` runs as the user and can read
+  or write the store.
+- **Mitigation:** Small runtime dependency set (`jsonschema` only); CI pins
+  GitHub Actions to full commit SHAs with `permissions: contents: read`; plugin
+  bundles no third-party code beyond the installed package.
+- **Residual:** No committed dependency lockfile or hash verification; the project
+  does not verify plugin/wheel signatures. Same-user supply-chain compromise is
+  outside the store's integrity model.
+- **Evidence:** `pyproject.toml`; `.github/workflows/ci.yml`;
+  `bin/verification-gate-hook`; `scripts/validate_plugin.py`.
 
-- **Filesystem:** `lstat` on contained path; final component not followed; `O_NOFOLLOW` for hashing; 512 MiB max; 1 MiB streaming chunks; `..` in relative paths rejected.
-- **Git:** Fixed `argv` (`git rev-parse`, `git status --porcelain=v1 -z`, `git merge-base --is-ancestor`); env sanitized; 5s timeout; no network (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `HOME=/dev/null`); repo path contained.
+### T-03 DNS rebinding / SSRF via the HTTP probe
 
-### 4.3 Engine (`engine.py`)
+- **Status:** mitigated (default), accepted (explicit opt-in).
+- **Scenario:** A caller supplies a hostname that resolves to a private or
+  loopback address, or a redirect to an internal target.
+- **Mitigation:** URL scheme/credentials/length checks; DNS resolution happens
+  before the request; loopback, private, link-local, multicast, reserved,
+  unspecified and non-global addresses are refused unless
+  `VERIFICATION_GATE_ALLOW_PRIVATE=1`; the connection is made to the validated
+  socket address, so a second DNS answer cannot redirect the request; redirects
+  are off by default, and opt-in redirects are limited to three same-host,
+  same-scheme hops that are revalidated; response cap and timeout apply.
+- **Residual:** The opt-in deliberately allows private targets. Public GET
+  requests can still have side effects on fragile services; no authentication is
+  sent; there is no egress firewall, proxy policy or IP allowlist beyond the
+  global/private split. A host with multiple addresses is tried in order, all
+  validated.
+- **Evidence:** `probe._blocked_address`, `_resolve_target`, `_connect`,
+  `_single_request`, `_validate_redirects`; MCP `probe_http`;
+  `tests/adversarial/test_http_policy.py` (DNS rebinding, redirect, cap tests).
 
-- **Schema validation:** Strict `additionalProperties: false` at every level; custom format checker for RFC 3339; patterns anchor with negative lookahead for trailing chars.
-- **Provenance gating:** Only `observed_tool_result` and `independent_validator` can satisfy requirements.
-- **Scope filtering:** `session_id` and `root` containment enforced.
-- **Freshness:** `max_evidence_age_seconds` (1–604800) and `expires_at`; future-dated (>60s) ignored.
-- **Status precedence:** `CONTRADICTED > VERIFIED > PARTIAL > STALE > UNVERIFIED`.
+### T-04 Live git remote verification is opt-in and bounded
 
-### 4.4 CLI (`cli.py`)
+- **Status:** mitigated (opt-in), accepted (default local-only).
+- **Scenario:** A user reads `git_changes_pushed` as proof that the remote has the
+  commit. By default the claim still compares local refs only. With
+  `VERIFICATION_GATE_VERIFY_GIT_REMOTE=1`, the engine additionally runs one
+  read-only `git ls-remote`; the MCP `verify_git_remote` tool delegates to the same
+  validator when it is available.
+- **Mitigation:** Remote names or URLs must be configured and must match a strict
+  `file://`/`https://`/`ssh://` allowlist; transport helpers (`ext::`, `fd::`,
+  `::`), option-like values, whitespace and control characters are rejected before
+  git runs. The probe uses a fixed argv, `GIT_CONFIG_GLOBAL=/dev/null`,
+  `GIT_CONFIG_NOSYSTEM=1`, `GIT_TERMINAL_PROMPT=0`, `GIT_SSH_COMMAND="ssh
+  -oBatchMode=yes"`, an empty credential helper, no `HOME`, and a bounded timeout.
+  The engine only upgrades a claim when the remote SHA matches; a mismatch is
+  `CONTRADICTED`, an unreachable remote is `missing`.
+- **Residual:** The observation is true only at probe time; DNS/TLS/SSH
+  interception, a lying remote, force-pushes after the probe and credentials
+  unavailable in the sanitized environment remain. Live mode is not the default,
+  and the live evidence participates only alongside a push observation; without
+  one the claim stays unverified.
+- **Evidence:** `validators/git.py::validate_remote_state`,
+  `_validate_remote`, `_remote_url_allowed`, `_remote_env`, `repository_identity`;
+  `engine._run_validators` and `_eval_git_pushed` (`VERIFICATION_GATE_VERIFY_GIT_REMOTE`);
+  `tests/unit/test_git_remote.py`, `tests/unit/test_engine_git_remote.py`.
 
-- **Payload size:** 256 KiB hard cap before parse.
-- **Input helpers:** `_read_payload` from file/stdin; `_resolve_root` with `realpath` containment; state dir from env or XDG.
-- **Probe:** http/https only; URL validation (no `@`, no whitespace, ≤2048 chars); `httpx` with no redirects, 4 MiB stream limit, 30s timeout; records metadata/hash only.
+### T-05 Release registry probes
 
-### 4.5 MCP Server (`mcp/server.py`)
+- **Status:** mitigated (supported registries), accepted (residual).
+- **Scenario:** A release claim is checked against a package registry. The engine
+  now performs a read-only probe for GitHub Releases, PyPI and npm when both
+  `registry` and `release` parameters are present (unless
+  `VERIFICATION_GATE_DISABLE_RELEASE_PROBE=1`).
+- **Mitigation:** Fixed registry hosts; release values are parsed and quoted into
+  the URL path; one GET; no redirects; response body cap and timeout; only JSON
+  metadata is interpreted; `published`/`not_found`/`error` are recorded as
+  `publication` evidence with independent-validator provenance; the body is never
+  stored. Unsupported registries never call the network.
+- **Residual:** Registry API caching, propagation delay, private registries,
+  deleted releases after the probe, registry compromise and TLS/DNS interception
+  are outside the guarantee. The probe proves an API response, not installability
+  or package integrity.
+- **Evidence:** `validators/release.py` (`probe_release`, `_probe_github`,
+  `_probe_pypi`, `_probe_npm`, `_http_get`); `engine._run_validators`;
+  `tests/unit/test_release.py`, `tests/unit/test_engine_release_probe.py`.
 
-- **Transport:** stdio only; stdout reserved for protocol; stderr for diagnostics.
-- **Tools:** `claim_evidence` (validates submission, calls engine), `get_claim`, `list_evidence` (summaries only, no raw output).
-- **Validation:** Same schema as CLI; `ToolError` on invalid input; no arbitrary tool exposure.
+### T-06 Cross-session, cross-subagent and cross-task reuse
 
-### 4.6 Claude Code Adapter (`integrations/claude_code/adapter.py`)
+- **Status:** mitigated (session scope), open (task scope).
+- **Scenario:** A claim in session A references evidence from session B, a
+  subagent reuses a sibling's evidence, or a client reads another task record in
+  the same project.
+- **Mitigation:** `evidence_ref` resolution requires a valid signed record in the
+  same project store; `scope.session_id` rejects other-session records; the Stop
+  hook evaluates only its session and uses a non-null sentinel when the payload
+  has no session; project state is namespaced by `SHA-256(realpath(root))[:16]`.
+  Assessments do not persist a session id, so `get_session_status(session_id)`
+  filters by the session ids of the evidence they considered
+  (`session_filter="evidence_linkage"`), which is a heuristic.
+- **Residual:** `agent_id` is recorded but not used to isolate sibling subagents;
+  the task store is project-scoped, so any same-user MCP client can read or append
+  to any task; a same-user process can append records with any session id.
+- **Evidence:** `evidence.project_id_for`; `engine._evaluate` session filter;
+  `adapter._NO_SESSION`; `mcp._session_assessments`;
+  `tests/adversarial/test_store_tamper.py::test_cross_project_evidence_reference_is_not_resolved`;
+  `tests/integration/test_mcp_tools.py::test_session_status_filters_by_evidence_session`.
 
-- **Input:** Size-bounded (2 MiB); parses `PostToolUse`/`PostToolUseFailure` (Bash only); records `process`/`test_run` evidence; returns `additionalContext` with evidence ID.
-- **Stop/SubagentStop:** Detects completion claims in `last_assistant_message`; evaluates against session evidence; advisory → `systemMessage`; strict → `decision:block` with per-session/agent/event cap (default 3); disabled → no-op.
-- **Fail-open:** Any internal error → stderr, exit 0, no block.
+### T-07 Policy and task-store tampering
 
-## 5. Threat scenarios and outcomes
+- **Status:** open (unsigned state), mitigated (policy fingerprint).
+- **Scenario:** A user or agent edits `verification-gate.toml`, a task JSON file,
+  or the plugin/hook configuration to weaken what must be proven. Task records
+  store a `policy_fingerprint`, but the files are plain JSON without HMAC or a
+  chain.
+- **Mitigation:** `policy.py` rejects unknown keys at every level and computes a
+  fingerprint over canonical JSON; `tasks.py` records the fingerprint at task
+  start and reports `policy_mismatch` if a later evaluation uses a different
+  policy; MCP `begin_task` loads the project policy (or a fixed empty default)
+  and reports `policy_source`/`policy_fingerprint`; CLI `task evaluate --policy`
+  performs the fingerprint check. Task files are written atomically with `0600`
+  and portable locking.
+- **Residual:** MCP has no `evaluate_task`/`complete_task` tool; task gating there
+  is manual. The example policy under `examples/policy/` does not parse with the
+  current loader (`deployment`, `git`, `release`, `tasks` are rejected as unknown
+  keys). Same-user edits to task JSON are undetectable.
+- **Evidence:** `policy.py` (`load_policy`, `parse_policy`,
+  `policy_fingerprint`); `tasks.py` (`TaskStore.begin_task`,
+  `evaluate_task`, `complete_task`); `examples/policy/verification-gate.toml`
+  (verified incompatible); `mcp._effective_policy`; `cli._cmd_task`.
+
+### T-08 Storage rotation / key rotation
+
+- **Status:** accepted (not implemented), open (operational risk).
+- **Scenario:** The signing key is compromised or a log grows until unusable.
+  There is no rotation procedure. Deleting or replacing `signing.key` makes every
+  line fail HMAC verification; appends are refused until the log is removed,
+  destroying history. Deleting the state directory has the same effect. A
+  truncated log is detected on load, but `load()` still returns the valid prefix;
+  the engine distrusts it whenever errors are non-empty.
+- **Mitigation:** Key creation is serialized (`signing.key.lock`), uses
+  `O_EXCL|O_CREAT` with `0600`; tampering is detected; appends refuse to extend a
+  broken log; `verification-gate health` reports store integrity and lock backend.
+- **Residual:** No key rotation, per-project keys, segmented logs, checkpoints or
+  retention. One key covers all projects under the state directory; no forward
+  security after key exposure. Locking is portable (`fcntl`/`msvcrt`, with a no-op
+  fallback), but Windows CI has not been executed locally.
+- **Evidence:** `evidence._ChainLog._read_key/append/load`;
+  `EvidenceStore.__init__` (shared key); `locking.py`; `cli._cmd_health`;
+  `tests/adversarial/test_store_tamper.py` (key deletion, tamper, append refusal,
+  concurrency); `tests/integration/test_health.py`.
+
+### T-09 Hook lifecycle events are audit records, not evidence
+
+- **Status:** accepted (by design), open (expectation gap).
+- **Scenario:** `SessionStart`, `UserPromptSubmit`, `TaskCompleted`,
+  `PostToolBatch`, `PreCompact`, `PostCompact`, `Interrupt`, `StopFailure`,
+  `CwdChanged`, `DirectoryAdded`, `WorktreeCreate` and `WorktreeRemove` append
+  `context_summary` records. A reader might treat a recorded `task_id`,
+  `worktree_create` or `interruption` as verified state.
+- **Mitigation:** `context_summary` is in `UNTRUSTED_EVIDENCE_TYPES` and
+  `conversation_summary` is in `UNTRUSTED_PROVENANCE`; the engine ignores both.
+- **Residual:** `TaskCompleted` does not enforce requirements; `PostToolBatch`
+  does not reconcile contradictions; `PreCompact` cannot list assessments by
+  session because assessment records are not session-tagged, so its ledger counts
+  zero assessments. These handlers add audit noise, not protection.
+- **Evidence:** `adapter` lifecycle handlers; `models.UNTRUSTED_EVIDENCE_TYPES`;
+  `engine._evaluate`; `adapter._handle_pre_compact`.
+
+### T-10 Plugin/MCP surface vs. task and policy workflow
+
+- **Status:** open (partial wiring), mitigated (documented).
+- **Scenario:** The MCP server registers 12 tools (`claim_evidence`,
+  `get_claim`, `list_evidence`, `verify_filesystem`, `verify_git`,
+  `verify_git_remote`, `probe_http`, `begin_task`, `get_task`,
+  `register_requirements`, `get_session_status`, `get_verification_report`), and
+  the skill/agent text now covers them. But task tools only store requirements;
+  `evaluate_task`/`complete_task` are library-only, and `get_task` reports that a
+  task is not automatically evaluated.
+- **Mitigation:** `get_task` returns `evaluated: false` (or equivalent note) and
+  states that requirements are not evidence; engine/assessment schemas do not
+  include task or policy fields; docs distinguish task tracking from verification.
+- **Residual:** The MCP workflow is manual: each requirement must be submitted as
+  a normal claim or evaluated through the CLI (`task evaluate`), which does not
+  persist a task completion unless `complete_task` is called from the library.
+  `begin_task` can fail if the project policy file is invalid. The example policy
+  is incompatible with the loader.
+- **Evidence:** `mcp/server.py` tool registrations; `mcp/server.py::get_task`;
+  `tasks.py`; `policy.py`; `tests/integration/test_mcp_tools.py`.
+
+## 5. Attack surface by component
+
+### 5.1 Evidence store (`evidence.py`)
+
+- **Write path:** `append()` holds an exclusive advisory `file_lock` on
+  `projects/<id>/store.lock` (implementation via `fcntl`/`msvcrt`, see
+  `locking.py`), loads and verifies the whole log, appends one canonical JSON
+  envelope, flushes and `fsync`s. It refuses to append when the existing log
+  fails verification or lacks a trailing newline.
+- **Read path:** verifies envelope shape, `seq`, `prev_hash` and HMAC-SHA256 per
+  line; returns the valid prefix plus an error; never silently repairs.
+- **Keys:** one 32-byte key per state directory at `signing.key`, created with
+  `O_EXCL` and mode `0600`; first creation serialized by `signing.key.lock`.
+  Permissions are set at creation, not re-checked on read.
+- **Redaction:** `redact_secrets()` is best-effort and applied before storage.
+
+### 5.2 Validators (`validators/filesystem.py`, `validators/git.py`, `validators/release.py`)
+
+- **Filesystem:** `lstat` on a contained path; final component never followed;
+  `O_NOFOLLOW` hashing in 1 MiB chunks up to 512 MiB; `..` rejected in relative
+  paths; absolute paths must resolve inside the root.
+- **Git (local):** fixed argv (`rev-parse`, `status --porcelain=v1 -z`,
+  `merge-base --is-ancestor`), 5 s timeout, no network.
+- **Git (live, opt-in):** `git ls-remote` with URL/name allowlist, sanitized
+  environment and bounded timeout as described in T-04.
+- **Repository identity:** reports toplevel, git dir, common dir and worktree
+  layout without network; used to scope remote probes.
+- **Release:** one HTTPS GET to a fixed GitHub/PyPI/npm endpoint; path values are
+  encoded; no redirects; capped JSON-only interpretation; body not stored.
+
+### 5.3 Engine (`engine.py`)
+
+- **Schema validation:** strict `additionalProperties: false` at every level;
+  RFC 3339 timestamps; caller-supplied status/claim id rejected.
+- **Provenance gating:** only `observed_tool_result` and `independent_validator`
+  can satisfy requirements.
+- **Scope:** `session_id` filter and `root` containment.
+- **Freshness:** `max_evidence_age_seconds` (1–604800) and `expires_at`; future
+  observations (>60 s) ignored.
+- **Optional network observations:** live git remote only with
+  `VERIFICATION_GATE_VERIFY_GIT_REMOTE=1`; release probe unless
+  `VERIFICATION_GATE_DISABLE_RELEASE_PROBE=1`; both are read-only and bounded.
+- **Precedence:** `CONTRADICTED > VERIFIED > PARTIAL > STALE > UNVERIFIED`.
+
+### 5.4 CLI (`cli.py`)
+
+- 256 KiB payload cap before JSON parse; `realpath` containment for roots.
+- `probe http` with URL validation, timeout 1–60 s, SSRF policy and no redirects.
+- `hook claude-code --event … --mode …` maps CLI event names to official names.
+- `health` reports engine/schema versions, project id, mode, enforcement state
+  (`ACTIVE`/`DEGRADED`/`DISABLED`/`MISCONFIGURED`), store integrity, lock backend,
+  bundled-plugin presence and MCP importability.
+- `plugin path|show` inspects the bundled plugin; `schema --check DIR` compares
+  generated schemas.
+- `policy init|check` writes/validates a strict `verification-gate.toml` and prints
+  its fingerprint; `task list|status|evaluate` reads/evaluates task requirements
+  and reports per-requirement status, including `policy_mismatch`.
+- Exit codes: 0 success/VERIFIED, 1 valid-negative/not found, 2 invalid input,
+  3 internal/store error.
+
+### 5.5 MCP server (`mcp/server.py`)
+
+- stdio only; stdout reserved for protocol; diagnostics on stderr.
+- 12 fixed tools; no shell and no arbitrary file write. The only write outside
+  the evidence store is the project task JSON file under the state directory.
+- `claim_evidence`/`get_claim`/`list_evidence` share the CLI engine and schema.
+- `verify_filesystem`/`verify_git` return validator observations without recording
+  them; `verify_git_remote` delegates to the live validator when present;
+  `probe_http` records one HTTP evidence item and applies the SSRF policy.
+- `begin_task`/`register_requirements` validate claim-type parameters and reject
+  evidence/status fields; `get_task` reports `evaluated: false`; session/report
+  tools aggregate engine assessments only. Task evaluation is CLI/library-only.
+- `VERIFICATION_GATE_ROOT` selects the project root; otherwise cwd.
+
+### 5.6 Claude Code adapter and plugin
+
+- **Collectors:** `PostToolUse`/`PostToolUseFailure` (Bash only) record typed
+  `process`/`test_run` evidence and return the evidence id.
+- **Enforcement:** `Stop`/`SubagentStop` detect claims with the layered detector
+  and evaluate same-session evidence; advisory emits `systemMessage`; strict
+  emits `decision: block` up to three consecutive blocks per
+  `(session_id, agent_id, event)`, then allows with a warning. Evidence, task and
+  hook-state locks all use the portable `file_lock`.
+- **Lifecycle:** other configured events write untrusted `context_summary` notes
+  or advisory text only.
+- **Fail-open:** malformed/oversized input, unknown mode or internal error →
+  stderr diagnostic, exit 0, no stdout.
+- **Plugin:** `bin/verification-gate-hook` (plus a `.cmd` wrapper) resolves the
+  plugin root and a `verification-gate` executable (PATH, plugin `.venv`, or
+  parent `.venv`). `hooks/hooks.json` wires 16 events; MCP is
+  `alwaysLoad: true`, so a missing executable surfaces as an MCP startup failure.
+
+## 6. Threat scenarios and outcomes
 
 | Scenario | Outcome |
 |---|---|
-| Agent submits `{"status": "VERIFIED"}` in claim | Schema rejection (`additionalProperties: false`); CLI exit 2; MCP `ToolError` |
-| Agent includes inline evidence with `provenance: "observed_tool_result"` | Engine ignores inline evidence (always `agent_reported`); listed in `ignored_evidence` |
-| Agent references evidence from another session | Ignored as `scope_mismatch` when `scope.session_id` set; Stop hook auto-filters |
-| Agent submits stale evidence (> freshness window) | Status `STALE` or `UNVERIFIED`; `stale_evidence` IDs reported |
-| Malicious user edits `evidence.jsonl` line | Next load detects HMAC/hash-chain failure; stored evidence untrusted; appends refused; validators still run |
-| Git repo with symlink escaping project root | `git_validator._repo_dir` resolves realpath and rejects escape; git command not invoked |
-| Claim `file_hash_matches` with path `../../etc/passwd` | Schema rejects `..` in relative paths; absolute paths must resolve inside root |
-| Claim `git_changes_pushed` with `remote="origin; rm -rf /"` | Schema pattern rejects `-`, `;`, spaces; validator rejects before git call |
-| MCP client calls `claim_evidence` with forged status | Schema rejects; `ToolError` returned |
-| HTTP probe given `https://internal:8080/secret` | Probe executes (CLI-only); records status/metadata; body not stored; user chose URL |
-| Hook input > 2 MiB | Adapter reads capped, rejects, exits 0 no block |
-| Hook process crashes / import error | stderr diagnostic, exit 0, no block |
+| Agent submits `{"status": "VERIFIED"}` | Schema rejection; CLI exit 2; MCP `ToolError` |
+| Agent includes inline evidence with trusted-looking provenance | Ignored as inline/agent-reported; listed in `ignored_evidence` |
+| Agent references another session's evidence | Ignored as `scope_mismatch` when the claim/hook has a session id |
+| Agent reuses a stale record after a change | `STALE` or `UNVERIFIED`; `stale_evidence` reported |
+| Same-user edits a log line | Next load detects HMAC/chain failure; all stored evidence distrusted; appends refused; validators still run |
+| Same-user deletes `signing.key` | Evidence untrusted; append refused; DoS until state is recreated |
+| Same-user edits a task JSON | No integrity check; task requirements/evidence refs can change silently |
+| Git repo path is a symlink escaping the root | `_repo_dir` resolves realpath and rejects it before invoking git |
+| Claim path is `../../etc/passwd` | Schema/validator reject; absolute paths must resolve inside root |
+| `git_changes_pushed` remote is `origin; rm -rf /` | Schema pattern rejects spaces/`;`; validator rejects before git |
+| Live remote name holds an `ext::` URL | `git remote get-url` result fails the URL allowlist; no network probe |
+| Probe URL is `https://internal:8080/...` | Refused by default (`destination_blocked`); allowed only with `VERIFICATION_GATE_ALLOW_PRIVATE=1` |
+| Probe host rebinds DNS to a private IP | Resolution is checked and the validated IP is pinned (test covers rebinding) |
+| Probe redirects cross-origin to credentials | Redirect rejected; URL not echoed |
+| Release probe is rate-limited / returns 5xx | `error` publication observation; claim is `PARTIAL`, not `VERIFIED` |
+| Hook input > 2 MiB | Rejected, stderr diagnostic, exit 0, no block |
+| Plugin mode is `strict` in user config | Not read; CLI reads `VERIFICATION_GATE_MODE` if exported, otherwise `advisory` |
+| Project settings and plugin both define hooks | Hooks run twice; evidence duplicated; enforcement may differ |
+| `TaskCompleted` marks a task done | Untrusted `context_summary` only; no requirement check, no block |
+| `begin_task` registers requirements | Stored as claim specifications; `evaluated: false`; no automatic MCP gate |
+| `verification-gate.toml` is edited after task start | Fingerprint mismatch is detected by CLI/library `task evaluate`, not by MCP |
 
-## 6. Integrity verification checklist (pre-publication)
+## 7. Residual risks (accepted)
 
-- [ ] No secrets, tokens, or credentials in source, tests, or docs
+1. **Same-user attacker (explicit):** any process running as the user can rewrite
+   the log, key, engine, plugin configuration, task JSON, or store API, and can
+   forge observations. HMAC/chain is tamper-evident against accidental or partial
+   modification, not against this attacker.
+2. **Network truth is time-bound:** live git `ls-remote`, HTTP probes and release
+   registry checks observe one moment; they do not prove ongoing state. Live git
+   is opt-in.
+3. **Probe egress:** public hosts are allowed; private targets require an explicit
+   env opt-in. No authentication, proxy policy or egress firewall.
+4. **Hook bypass:** hooks can be disabled; fail-open is deliberate; enforcement
+   health is reported only by the manual `health` command.
+5. **Human/agent intent:** the gate checks explicit parameters and a layered
+   pattern detector, not intent; already-displayed text cannot be retracted.
+6. **TOCTOU:** a file/branch/endpoint/registry can change after observation.
+7. **No rotation/retention:** logs grow forever; key rotation is manual and
+   destructive; one key covers all projects. Locking is portable but Windows CI
+   has not been executed here.
+8. **Partial task/policy wiring:** task tools store requirements and a policy
+   fingerprint but do not gate completion; `tasks.py` evaluation is library-only;
+   the example policy is incompatible; plugin `userConfig` is partly inert.
+9. **No live Claude Code test or formal audit:** Claude Code was not installed in
+   the development environment; no third-party security review or field study
+   exists. One MCP integration test currently disagrees with the live
+   `verify_git_remote` implementation.
+
+## 8. Integrity verification checklist (pre-publication)
+
+- [ ] No secrets, tokens, or credentials in source, tests, docs, or plugin files
 - [ ] `.gitignore` excludes `.venv`, caches, `dist`, `.verification-gate`, `.DS_Store`
 - [ ] `git diff --check` clean
 - [ ] `ruff check .` passes
 - [ ] `mypy` passes (strict)
 - [ ] Full test suite passes (`pytest`)
-- [ ] Benchmark runner passes 32/32 expectations
+- [ ] `.claude-plugin/plugin.json`, `hooks/hooks.json` and `.mcp.json` parse
+- [ ] `claude plugin validate` passes, or its failure and blocker are documented
+- [ ] `python -m verification_gate health` reports `ACTIVE`/`DISABLED` as expected
+- [ ] Benchmark runner still reports 32/32 (historical corpus)
 - [ ] Package builds (`python -m build`) and installs in clean venvs
-- [ ] Schema files in `schemas/` match generated output
-- [ ] README reflects actual implementation
-- [ ] CHANGELOG documents 0.1.0 release
+- [ ] Schema files in `schemas/` match `verification-gate schema --check schemas/`
+- [ ] README, INTEGRATIONS, LIMITATIONS and CHANGELOG reflect the actual tree
+- [ ] Live Claude Code test documented, or the blocker declared explicitly
