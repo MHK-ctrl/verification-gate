@@ -194,10 +194,9 @@ Check it inside a session:
    state directory; hooks and MCP must inherit the same value.
 
 MCP state and hook state must point at the same directory for claims to see hook
-evidence. Hooks in this revision always use the default state directory; they do not
-read the plugin's `stateDir` option. If you set a custom `stateDir`, MCP and hooks
-will use different stores. Leave `stateDir` unset unless you also override the hook
-environment yourself.
+evidence. Both hooks and the MCP server read `VERIFICATION_GATE_STATE_DIR` from the
+inherited environment; export the same value before launching Claude Code if you use a
+custom directory, otherwise both use the default state directory.
 
 ---
 
@@ -217,7 +216,7 @@ VERIFICATION_GATE_MODE=strict verification-gate hook claude-code --event stop
 | Mode | Collection hooks | `Stop` / `SubagentStop` with an unsupported claim |
 |---|---|---|
 | `advisory` (default when neither flag nor env is set) | Records evidence, returns `additionalContext` with the evidence ID. | Emits `systemMessage`; **never blocks**. |
-| `strict` | Same collection. | Emits `{"decision":"block","reason":...}`. After 3 consecutive blocks for the same `(session_id, agent_id, event)` it allows the stop with a warning. The cap is the constant `DEFAULT_STOP_BLOCK_CAP = 3`, not a configured value. |
+| `strict` | Same collection. | Emits `{"decision":"block","reason":...}`. After 3 consecutive blocks (configurable with `VERIFICATION_GATE_STRICT_BLOCK_LIMIT`, 1..10; invalid values fall back to 3) for the same `(session_id, agent_id, event)` it allows the stop with a warning. |
 | `disabled` | Reads no stdin, writes nothing, stores nothing. | Same. |
 
 ### Enabling strict mode through the plugin
@@ -580,8 +579,8 @@ What this means in practice:
 | Claim is `PARTIAL` | Some requirements were observed, not all (for example incomplete test counts). | Read `missing_evidence` and `requirements`; re-run with complete output. |
 | Claim is `STALE` | Evidence is older than the freshness window. | Re-run the operation. `max_evidence_age_seconds` can raise the window per claim. |
 | Strict mode never blocks | `VERIFICATION_GATE_MODE` was not exported, so hooks fall back to advisory. | `export VERIFICATION_GATE_MODE=strict` before launching Claude Code, or use a project-local hook configuration with `--mode strict` (§6). |
-| MCP claims cannot see hook evidence | `stateDir` is applied only to the MCP server; hooks use `VERIFICATION_GATE_STATE_DIR` from the environment. | Export the same `VERIFICATION_GATE_STATE_DIR` before launching Claude Code, or leave `stateDir` unset. |
-| `claude plugin validate` reports a manifest problem | Static checks pass in this checkout, but the CLI was not available to confirm. | Run it and compare with `LIVE_TEST_REPORT.md` §4; do not assume it passed. |
+| MCP claims cannot see hook evidence | Hooks and MCP must inherit the same state directory. | Export the same `VERIFICATION_GATE_STATE_DIR` before launching Claude Code (default is shared). |
+| `claude plugin validate` reports a manifest problem | Validated locally with CLI 2.1.353 (`--strict` passed); your installed version may differ. | Re-run `claude plugin validate . --strict` and check `docs/v0.3/PLUGIN_RUNTIME_VALIDATION.md`. |
 | `probe_http` refuses your URL | The target is loopback/private/reserved, or the URL has credentials. | Use a public host, or set `VERIFICATION_GATE_ALLOW_PRIVATE=1` only when you intend to allow private targets. |
 | A task's requirements never become verified | Task requirements are specifications, not evidence. | Submit one `claim_evidence` per requirement with fresh evidence. |
 | Plugin loads but commands are missing | Manifest `commands` is an object map; the default `commands/` scan is replaced. | Confirm each `source` path exists. Static check passes in this checkout. |

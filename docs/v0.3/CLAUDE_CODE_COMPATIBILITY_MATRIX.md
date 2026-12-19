@@ -24,10 +24,10 @@ keychain warning. No prompt was sent and no model was invoked.
 | CLI present (isolated) | `claude --version` → `2.1.353` | **CLI** |
 | On user PATH | absent (`command -v claude` → not found) | confirmed absent |
 | Plugin validation command exists | `claude plugin validate .` → exit 0, "✔ Validation passed" | **CLI** |
-| Plugin validation `--strict` | exit 0 (one advisory: missing marketplace icon; README lacks one-line `/plugin install` snippet — advisory only) | **CLI** |
+| Plugin validation `--strict` | exit 0 clean after icon added and manifest cleanup (only claude.ai/`bin/` advisory); pre-icon run had one icon advisory | **CLI** |
 | Plugin loads from disk | `claude --plugin-dir <repo> plugin details verification-gate` prints: Skills 1 (`verification-gate`), Agents 1 (`evidence-reviewer`), Hooks 16, MCP `verification-gate`, token estimate ~89 always-on | **CLI** |
 | Hook set listed by CLI | the same 16 events as `hooks/hooks.json` | **CLI** |
-| MCP config accepted | `mcpServers.verification-gate` listed by `plugin details`; stdio, `command: verification-gate`, `args: ["mcp"]`, `VERIFICATION_GATE_STATE_DIR` env | **CLI** (load-time only; not exercised by a live model) |
+| MCP config accepted | `mcpServers.verification-gate` listed by `plugin details`; stdio, `command: verification-gate`, `args: ["mcp"]` (user_config env removed in v0.3; state dir inherited from environment) | **CLI** (load-time only; not exercised by a live model) |
 | Authenticated session | `claude auth status` → not logged in; `claude doctor` → not signed in, API endpoints reachable | **CLI** (negative) |
 | Runtime hook firing | not observed | **NOT VERIFIED** |
 | Model-facing behavior (skill loaded, claim detection in a turn) | not observed | **NOT VERIFIED** |
@@ -69,7 +69,7 @@ FIXTURE = adapter tests pass; LIVE = verified in an authenticated session (never
 $ claude plugin validate .
 ✔ Validation passed            # exit 0; one advisory about bin/ not being usable on claude.ai
 $ claude plugin validate . --strict
-Validation passed              # exit 0; one warning: plugin.json missing icon (advisory only)
+✔ Validation passed            # exit 0 after adding .claude-plugin/icon.png; claude.ai bin/ note remains informational
 $ claude --plugin-dir . plugin details verification-gate
 Hooks (16) … MCP servers (1) verification-gate … Skills (1) … Agents (1) …
 $ claude auth status
@@ -89,10 +89,10 @@ No secret material was read, printed, or stored. `claude doctor` reports reachab
 2. `claude plugin validate` proves manifest/hook/skill/command/agent structure only.
 3. `plugin details` proves the loader enumerates components; it does not execute hooks.
 4. Windows hook execution (`bin/verification-gate-hook.cmd`) is untested on Windows.
-5. The plugin emits no marketplace icon; validation reports it as an advisory.
+5. Icon added at `.claude-plugin/icon.png`; the remaining validation note concerns `bin/` for claude.ai (Claude Code loads it).
 6. `--bare` and `--strict-mcp-config` can disable plugin MCP/hooks; this is documented
    behavior, not a gate bypass bug.
-7. Plugin `userConfig` is validated but not consumed by the hook binary (see
+7. Plugin `userConfig` was removed in v0.3; configuration is environment-based (see
    `docs/v0.3/POLICY_ENFORCEMENT_REPORT.md`).
 
 ## 5. Reproduction commands

@@ -1,6 +1,6 @@
 # Integrations
 
-This document describes how to integrate `verification-gate` (`0.2.0`) with agent
+This document describes how to integrate `verification-gate` (`0.3.0`) with agent
 frameworks and tools. The core engine is framework-agnostic; each integration is
 an adapter around the same `VerificationEngine` and `EvidenceStore`.
 
@@ -167,7 +167,7 @@ Machine-readable JSON goes to stdout; diagnostics go to stderr.
 
 ```json
 {
-  "engine_version": "0.2.0",
+  "engine_version": "0.3.0",
   "schema_version": "1.0",
   "project_root": "/path/to/project",
   "state_dir": "/home/user/.local/state/verification-gate",
@@ -200,7 +200,7 @@ The plugin does not bundle a Python environment. Install the package once and ma
 cd /absolute/path/to/verification-gate
 python3 -m venv .venv
 .venv/bin/python -m pip install -e '.[dev]'   # includes the optional mcp extra
-.venv/bin/verification-gate version           # verification-gate 0.2.0 (engine 0.2.0, schema 1.0)
+.venv/bin/verification-gate version           # verification-gate 0.3.0 (engine 0.3.0, schema 1.0)
 export PATH="/absolute/path/to/verification-gate/.venv/bin:$PATH"
 ```
 

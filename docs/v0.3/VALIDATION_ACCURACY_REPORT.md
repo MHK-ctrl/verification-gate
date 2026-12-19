@@ -1,6 +1,6 @@
 # Validation Accuracy Report (v0.3)
 
-## 1. Synthetic benchmark — measured (engine 0.2.0, schema 1.0)
+## 1. Synthetic benchmark — measured (engine 0.3.0, schema 1.0)
 
 ```text
 $ .venv/bin/python benchmarks/runner.py --format text
@@ -26,8 +26,7 @@ Result: PASS (all case expectations matched)
 | Trivial always-reject baseline | precision 82/102 = 0.804 | ground-truth derived |
 
 The 32-case v0.1.0 baseline is unchanged and still reproduces 32/32 (29 unsupported caught,
-3/3 supported accepted). JSON output was byte-identical across repeated runs:
-SHA-256 prefix `86385d92207d9598…` (`/tmp/vg-v03-baseline.json`, 72,662 bytes).
+3/3 supported accepted). The historical v0.2.0 JSON artifact had SHA-256 prefix `86385d92207d9598…`; under engine 0.3.0 the same 111/111 counts and metrics were measured, and determinism was previously verified byte-identically on v0.2.0. v0.3.0 JSON was not byte-diffed against v0.2.0 because `engine_version` is part of the output.
 
 **Critical caveat:** these are 111 author-designed synthetic scenarios. 1.0 means the engine
 agrees with the contract the same author wrote; it is **not** measured real-world detection

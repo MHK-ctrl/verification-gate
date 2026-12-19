@@ -43,9 +43,8 @@ and regenerated assessment schema; schema contract remains `1.0`.
   `FINALIZATION_WORKLOG.md`; no agent result was assumed. Interrupted assignments were
   completed by the lead (runtime evidence, policy, accuracy, performance, security) or
   left as explicit documented limitations (key rotation, storage segmentation).
-- One fresh independent reviewer agent was launched at the end for
-  `docs/v0.3/INDEPENDENT_REVIEW.md`, but it did not return a report within the session
-  window; the file explicitly marks independent review as not completed (lead-only review).
+- A separate reviewer subagent completed `docs/v0.3/INDEPENDENT_REVIEW.md` after the
+  finalization commit (no BLOCKER/HIGH; docs-only findings fixed in a follow-up commit).
 
 ## D. Real Claude Code validation
 
@@ -95,7 +94,7 @@ Final integrated run on the finalized tree (before committing the report only; n
 
 ```text
 .venv/bin/pytest -o addopts="" -q
-955 passed, 3 skipped in 51.13s          # 3 skipped = opt-in live endpoint tests
+959 passed, 3 skipped in 49.44s          # 3 skipped = opt-in live endpoint tests
 
 VERIFICATION_GATE_LIVE_HTTP=1 .venv/bin/pytest tests/integration/test_live_endpoints.py -o addopts="" -q
 3 passed in 0.76s
@@ -128,8 +127,9 @@ fresh venv sdist install:  verification-gate 0.3.0 (engine 0.3.0, schema 1.0)
 ```
 
 Baseline (for comparison, unchanged `main`): 948 passed, ruff/mypy clean, 111/111 benchmark.
-New tests added: 7 (4 policy/env/manifest, 3 SSL fallback) + 3 opt-in live endpoint tests
-(collected, skipped by default). 955 - 948 = 7 default-passing new tests; skipped 3 opt-in.
+New tests added: 11 default-passing (4 policy/env/manifest, 7 SSL fallback including reviewer
+F-07 boundary cases) + 3 opt-in live endpoint tests (collected, skipped by default).
+959 - 948 = 11; skipped 3 opt-in.
 MCP (16 tests) and CLI (20 tests) are included in the full pytest run and passed.
 Cross-platform CI was not run on this unpushed branch; the v0.2 CI matrix (Ubuntu/macOS/Windows)
 passed on `main`, and the finalization changes are platform-neutral Python + fixed-path CA fallback.
@@ -172,10 +172,12 @@ store append median 0.77 ms, load 60 records 0.65 ms. No live-session overhead m
 
 ## J. Independent review
 
-**Independent review not completed — final review performed by the lead agent only.**
-A separate reviewer subagent was launched at the end of the session but returned no report
-within the session window. `docs/v0.3/INDEPENDENT_REVIEW.md` records this explicitly; the
-lead's review in `SECURITY_REVIEW.md` is not relabelled as independent.
+A separate reviewer subagent performed a read-only review of the final diff and wrote
+`docs/v0.3/INDEPENDENT_REVIEW.md`: **no BLOCKER/HIGH findings**, verdict "Ready for
+review: YES; Ready for release: NO" (live authenticated Claude Code validation remains the
+external release blocker). Its F-01 MEDIUM (stale Quickstart statements) and LOW/INFO documentation findings were
+fixed in the follow-up doc commit, and F-07 SSL boundary tests were added (final suite:
+959 passed, 3 skipped); F-06/F-08 remain documented low/informational items. Lead review is in `SECURITY_REVIEW.md`.
 
 ## K. Release readiness
 

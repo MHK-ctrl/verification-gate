@@ -30,7 +30,7 @@ Eight agents were launched before the interruption; none had written a report fi
 | 7 | Performance | none | No output found | Lead measured hooks/CLI/append and wrote `PERFORMANCE_REPORT.md` |
 | 8 | Security review | none | No output found | Lead wrote `SECURITY_REVIEW.md`; separate final reviewer requested for `INDEPENDENT_REVIEW.md` |
 
-No agent's completion was assumed. No subagent was relaunched except the single final reviewer (not part of the original eight).
+No agent's completion was assumed. One final reviewer subagent (separate agent, not part of the original eight) completed `docs/v0.3/INDEPENDENT_REVIEW.md` with no BLOCKER/HIGH findings; its doc findings were applied and F-07 SSL boundary tests added.
 
 ## 3. Lead changes in this finalization
 
@@ -38,7 +38,7 @@ No agent's completion was assumed. No subagent was relaunched except the single 
    `VERIFICATION_GATE_MAX_EVIDENCE_AGE_SECONDS` (valid integer 1..604800); explicit claim
    `max_evidence_age_seconds` still overrides; invalid env falls back to per-type default.
 2. **Strict block cap env** (`adapter.py`): `_strict_block_limit()` honors
-   `VERIFICATION_GATE_STRICT_BLOCK_LIMIT` clamped to 1..10 (default 3); used by
+   `VERIFICATION_GATE_STRICT_BLOCK_LIMIT` accepted when in 1..10; invalid/out-of-range falls back to 3 (default 3); used by
    `Stop`/`SubagentStop` and `TaskCompleted`.
 3. **Plugin manifest cleanup** (`.claude-plugin/plugin.json`, `.mcp.json`):
    removed `userConfig` and `${user_config.stateDir}` references that the hook binary and

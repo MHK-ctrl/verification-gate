@@ -80,24 +80,20 @@ Identifiers are stable for future reviews. Status is **mitigated**, **accepted**
 
 ### T-01 Plugin misconfiguration / inert configuration
 
-- **Status:** open (metadata), mitigated (runtime fail-open).
-- **Scenario:** The plugin manifest declares `mode`, `strictBlockLimit` and
-  `evidenceFreshnessMinutes`, but the hook binary passes only `--event`, the
-  adapter uses `advisory` by default and a constant cap of 3, and no code reads
-  those user-config values. If the same hooks are also in `.claude/settings.json`,
-  events run twice. `stateDir` is applied only to the MCP server env, so hooks and
-  MCP can use different stores when a custom directory is configured.
-- **Mitigation:** Adapter fails open; no security decision depends on the inert
-  values; `verification-gate health` reports mode/enforcement; the manifest's
-  `userConfig` keys now match the documented shape (`options`, `number`,
-  `min`/`max`). `scripts/validate_plugin.py` checks structure statically.
-- **Residual:** Users may believe enforcement or a custom state directory is on
-  when it is not. Duplicate collection inflates evidence counts but does not
-  create false verification.
-- **Evidence:** `.claude-plugin/plugin.json`; `bin/verification-gate-hook`;
-  `hooks/hooks.json`; `adapter.MODES`, `DEFAULT_STOP_BLOCK_CAP`,
-  `SUPPORTED_EVENTS`; `cli._cmd_health`; `scripts/validate_plugin.py`;
-  `docs/claude-code/LIVE_TEST_REPORT.md` (no live CLI run).
+- **Status:** mitigated (v0.3 removed unwired manifest settings).
+- **History:** v0.2 declared `userConfig` (`mode`, `stateDir`, `strictBlockLimit`,
+  `evidenceFreshnessMinutes`) that hooks did not consume, and `.mcp.json` referenced
+  `${user_config.stateDir}`. That was misleading and later failed loader validation.
+- **Current (v0.3):** `userConfig` and that env reference are removed. Enforcement is
+  controlled only by environment/CLI (`VERIFICATION_GATE_MODE`,
+  `VERIFICATION_GATE_STRICT_BLOCK_LIMIT` 1..10 default 3,
+  `VERIFICATION_GATE_MAX_EVIDENCE_AGE_SECONDS`, `VERIFICATION_GATE_STATE_DIR`), which
+  hooks and MCP inherit. `[verification] mode` in `verification-gate.toml` is not read
+  by hooks and is documented as unsupported-to-enforce.
+- **Residual:** Invalid `VERIFICATION_GATE_MODE` produces a stderr diagnostic and
+  fail-open exit 0; invalid freshness/block-limit env values silently fall back to
+  defaults (documented). A user can still launch Claude Code with `--bare`/no hooks.
+  Validation and load were verified with CLI 2.1.353, not in an authenticated session.
 
 ### T-02 Dependency and plugin supply-chain compromise
 

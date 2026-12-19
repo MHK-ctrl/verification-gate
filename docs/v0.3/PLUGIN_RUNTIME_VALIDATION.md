@@ -14,7 +14,7 @@ Date: 2026-12-19. CLI: `@anthropic-ai/claude-code@2.1.353` (isolated `/tmp` inst
 | Connectivity | `claude doctor` | api.anthropic.com reachable (HTTP 200); **not signed in**; keychain not writable |
 | Auth | `claude auth status` | `{"loggedIn": false, "authMethod": "none"}` |
 | Manifest validation | `claude plugin validate .` | **pass, exit 0** (1 advisory: `bin/` not usable for claude.ai; Claude Code loads it) |
-| Manifest validation strict | `claude plugin validate . --strict` | **pass, exit 0** (1 advisory: no marketplace icon) |
+| Manifest validation strict | `claude plugin validate . --strict` | **pass, exit 0** after adding `.claude-plugin/icon.png`; only the claude.ai `bin/` note remains |
 | Load without install | `claude --plugin-dir <repo> plugin details verification-gate` | **pass**: Skills 1, Agents 1, Hooks 16, MCP `verification-gate` loaded; ~89 always-on tokens projected |
 | Install from marketplace | not executed | would write plugin state; not needed for this check; no marketplace provided |
 | Authenticated session (`claude -p` / interactive) | **NOT RUN** | no credentials; no user authorization to log in |
@@ -43,7 +43,7 @@ Date: 2026-12-19. CLI: `@anthropic-ai/claude-code@2.1.353` (isolated `/tmp` inst
 | Condition | Observed behavior |
 |---|---|
 | Validation of `bin/` with claude.ai marketplace rules | Advisory only; command exits 0. |
-| Missing marketplace icon | Advisory under `--strict`; exit 0. |
+| Missing marketplace icon (earlier snapshot) | Was advisory under `--strict` (exit 0); fixed by adding `.claude-plugin/icon.png`. |
 | No credentials | `auth status` reports `loggedIn: false`; any `claude -p` would fail at auth; not attempted (no spend, no credentials). |
 | `--bare` / `--strict-mcp-config` | documented escape hatches that disable plugin hooks/MCP; documented, not a defect |
 
