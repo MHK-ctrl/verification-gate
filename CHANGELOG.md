@@ -13,6 +13,15 @@ Not published, not merged to `main`. Schema `1.0` unchanged.
 
 ### Added
 
+- Standalone-first workflow without Claude Code: CLI `task begin`, `task add-evidence`,
+  `task complete`, `task report` (`--format text|json`), and `evidence --verify`.
+- MCP tools `add_task_evidence` and `evaluate_task` (12 → 14 tools), enabling a complete
+  begin → attach evidence → evaluate/complete workflow over stdio.
+- `tests/standalone/`: 11 end-to-end scenario/CLI tests (scenarios 1–10 + CLI workflow) and
+  2 real-stdio MCP workflow tests; `docs/standalone/` quickstart, CLI workflow, architecture,
+  integration contract, e2e/MCP/final test reports, security review and baseline.
+- README/INTEGRATIONS repositioned: standalone CLI/Python/MCP primary, Claude Code plugin
+  optional. Example policy verified to parse with the strict loader.
 - Plugin icon (`.claude-plugin/icon.png`); `claude plugin validate . --strict` passes with
   Claude Code CLI 2.1.353 and `--plugin-dir` loads 1 skill, 1 agent, 16 hooks, 1 MCP server.
 - `VERIFICATION_GATE_MAX_EVIDENCE_AGE_SECONDS` default-freshness override (claim value wins).

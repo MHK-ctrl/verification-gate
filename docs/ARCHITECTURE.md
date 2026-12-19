@@ -230,7 +230,7 @@ Official hook behavior (see `RESEARCH.md`) drives the integration shape:
 ### 6.2 MCP server
 
 `verification-gate mcp` runs a stdio MCP server using the official Python SDK
-(`mcp` 2.x, `MCPServer`). Twelve tools are exposed, all through the same engine and
+(`mcp` 2.x, `MCPServer`). Fourteen tools are exposed, all through the same engine and
 validators:
 
 - `claim_evidence`, `get_claim`, `list_evidence` — the original claim interface.

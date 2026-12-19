@@ -2,10 +2,15 @@
 
 **An evidence contract for AI agent completion claims.**
 
-`verification-gate` is a verification layer that checks whether the evidence
-recorded for an AI coding agent's completion claim actually supports that claim.
-Statuses are computed by the engine (`VERIFIED`, `PARTIAL`, `UNVERIFIED`,
-`CONTRADICTED`, `STALE`); an agent cannot assign them to itself.
+`verification-gate` is a framework-independent verification engine that checks whether
+the evidence recorded for a completion claim actually supports that claim. Statuses are
+computed by the engine (`VERIFIED`, `PARTIAL`, `UNVERIFIED`, `CONTRADICTED`, `STALE`);
+the claimant cannot assign them.
+
+**Standalone first:** it works entirely from a terminal (CLI + Python API + optional MCP
+stdio server) with no Claude Code, AI account, model API, Docker, database, or cloud
+service. The Claude Code plugin is an **optional** integration. Start with
+`docs/standalone/QUICKSTART.md`.
 
 [![CI](https://github.com/MHK-ctrl/verification-gate/actions/workflows/ci.yml/badge.svg)](https://github.com/MHK-ctrl/verification-gate/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
@@ -160,7 +165,7 @@ The signed assessment is stored with:
 ```
 ┌──────────────────────────────┐   ┌──────────────────────────────┐
 │ Claude Code                  │   │ MCP client / CLI / Python    │
-│  plugin: hooks, skill,       │   │  12 MCP tools, claim files   │
+│  plugin: hooks, skill,       │   │  14 MCP tools, claim files   │
 │  commands, reviewer agent    │   │                              │
 └──────────────┬───────────────┘   └──────────────┬───────────────┘
                │ hooks (collect / enforce)        │ claims, observations
@@ -195,7 +200,40 @@ unsigned workspace state; it is never evidence.
 
 ---
 
-## Claude Code plugin
+## Standalone workflow (no Claude Code required)
+
+```bash
+# 1) Install from source (Python 3.11+)
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+verification-gate health --root .
+
+# 2) Register a task with requirements (JSON file, inline JSON, or --policy)
+verification-gate task begin hello-task --requirements-file reqs.json --root .
+
+# 3) Attach recorded evidence (ev_...) if a requirement needs it
+verification-gate task add-evidence hello-task ev_... --root .
+
+# 4) Evaluate with the real engine, then complete only if all requirements pass
+verification-gate task evaluate hello-task --root .     # exit 0 complete / 1 incomplete
+verification-gate task complete hello-task --root .     # refuses unless all VERIFIED
+verification-gate task report hello-task --root .       # human-readable or --format json
+
+# 5) Integrity check of the signed evidence store
+verification-gate evidence --verify --root .
+```
+
+- Fine-grained file/git requirements are re-observed at evaluation time by read-only
+  validators. Process/test/HTTP evidence is recorded by trusted collectors (CLI probe, Python
+  `EvidenceStore.append`, hooks, or MCP) and referenced by `ev_...` id.
+- External agents/tools can use the same engine via **MCP** (`verification-gate mcp`, 14
+  tools including `begin_task`/`add_task_evidence`/`evaluate_task`) or the **Python API**.
+- Full guide: `docs/standalone/QUICKSTART.md`; commands: `docs/standalone/CLI_WORKFLOW.md`;
+  ten executed standalone scenarios: `docs/standalone/END_TO_END_TEST_REPORT.md`.
+
+---
+
+## Claude Code plugin (optional integration)
 
 The repository is a native Claude Code plugin
 (`.claude-plugin/plugin.json`, `hooks/hooks.json`, `bin/verification-gate-hook`,
@@ -243,9 +281,10 @@ Inside the session, `/plugin`, `/hooks` and `/mcp` show what loaded.
   authenticated runtime hook behavior has not been validated (no login).
 - The plugin manifest and the default `hooks/hooks.json` can load the same hooks
   twice; do not combine plugin and project-local hook files.
-- Static plugin structure is validated (`scripts/validate_plugin.py`); a live
-  `claude plugin validate` / `--plugin-dir` run was **not possible** because the
-  `claude` CLI is not installed in the development environment.
+- Plugin structure/load were validated with an isolated Claude Code CLI 2.1.353
+  (`claude plugin validate . --strict` and `--plugin-dir` details); **no authenticated
+  live Claude Code session was run**, so hook firing and strict blocking in a real turn
+  remain unvalidated. None of this is needed for the standalone workflow above.
 
 Project-local hook configuration remains a supported fallback:
 `examples/claude-code/settings.json` (advisory) and
@@ -260,18 +299,19 @@ pip install -e ".[mcp]"
 verification-gate mcp
 ```
 
-Exposes 12 tools over stdio:
+Exposes 14 tools over stdio (no Claude Code or Anthropic login needed):
 
 - `claim_evidence`, `get_claim`, `list_evidence` — the evidence contract.
 - `verify_filesystem`, `verify_git`, `verify_git_remote` — read-only observations
   (the remote check performs a live `git ls-remote` when available).
 - `probe_http` — one HTTP GET, recorded as evidence, with the SSRF policy.
-- `begin_task`, `get_task`, `register_requirements` — requirement tracking scoped
-  by `verification-gate.toml` when present (fingerprint recorded).
+- `begin_task`, `get_task`, `register_requirements`, `add_task_evidence`,
+  `evaluate_task` — standalone task workflow scoped by `verification-gate.toml`
+  when present (fingerprint recorded).
 - `get_session_status`, `get_verification_report` — aggregated engine status.
 
 No shell, arbitrary file write, or unrestricted network tools. Task requirements
-are **not** evidence, and no MCP tool currently evaluates or completes a task.
+are **not** evidence. See `docs/standalone/MCP_INDEPENDENT_VALIDATION.md`.
 
 ---
 
@@ -285,7 +325,12 @@ verification-gate health --root .
 verification-gate plugin path
 verification-gate policy check --path verification-gate.toml
 verification-gate task list --root .
+verification-gate task begin TASK_ID --requirements-file reqs.json --root .
+verification-gate task add-evidence TASK_ID ev_... --root .
 verification-gate task evaluate TASK_ID --root .
+verification-gate task complete TASK_ID --root .
+verification-gate task report TASK_ID --root .
+verification-gate evidence --verify --root .
 verification-gate schema --check schemas/
 verification-gate hook claude-code --event stop --mode advisory
 verification-gate benchmark
@@ -383,6 +428,7 @@ See `docs/LIMITATIONS.md` for the full L1–L30 register with file/test evidence
 
 | Document | Purpose |
 |---|---|
+| `docs/standalone/` | Standalone quickstart, CLI workflow, architecture, integration contract, MCP/e2e/test reports, security review |
 | `docs/EVIDENCE_CONTRACT.md` | Authoritative contract: states, provenance, claim types, requirements |
 | `docs/ARCHITECTURE.md` | Component map, trust boundaries, evaluation pipeline, store design |
 | `docs/THREAT_MODEL.md` | Threat-by-threat analysis, attack surface, security boundaries |
@@ -447,7 +493,14 @@ disables verification.
 
 Out of scope (documented boundaries): same-user attacker with write access to
 state/config, user disabling hooks, TOCTOU races, remote/registry state changing
-after a probe, health endpoints lying, formal audit.
+after a probe, health endpoints lying, formal audit. **Any same-user process or
+agent with shell access can invoke `verification-gate hook claude-code`/CLI or call
+`EvidenceStore.append` and create trusted-format records; local HMAC is tamper-evident,
+not tamper-proof against that user. Do not run untrusted agents with access to the state
+directory, signing key, or CLI—sandbox them separately.** Evidence ids are project-scoped:
+explicit `task add-evidence`/`add_task_evidence` can link existing project evidence to any
+open task; use distinct command parameters and a project policy. See
+`docs/standalone/SECURITY_REVIEW.md`.
 
 ---
 

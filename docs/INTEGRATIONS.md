@@ -1,8 +1,10 @@
 # Integrations
 
 This document describes how to integrate `verification-gate` (`0.3.0`) with agent
-frameworks and tools. The core engine is framework-agnostic; each integration is
-an adapter around the same `VerificationEngine` and `EvidenceStore`.
+frameworks and tools. The core engine is framework-agnostic and the **CLI, Python API and
+MCP server work standalone with no Claude Code dependency** (start with
+`docs/standalone/QUICKSTART.md`). Claude Code is an **optional** integration; each adapter
+calls the same `VerificationEngine` and `EvidenceStore`.
 
 ## 1. Python API (core)
 
@@ -112,12 +114,17 @@ verification-gate health --root /path/to/project
 verification-gate plugin path
 verification-gate plugin show
 
-# Policy and task workflow
+# Policy and standalone task workflow
 verification-gate policy init --path verification-gate.toml
 verification-gate policy check --path verification-gate.toml
+verification-gate task begin TASK_ID --requirements-file reqs.json --root .
+verification-gate task add-evidence TASK_ID ev_... --root .
 verification-gate task list --root .
 verification-gate task status TASK_ID --root .
 verification-gate task evaluate TASK_ID --root . --policy verification-gate.toml
+verification-gate task complete TASK_ID --root .
+verification-gate task report TASK_ID --root . [--format json]
+verification-gate evidence --verify --root .
 
 # Generate or check JSON Schemas
 verification-gate schema --output schemas/
@@ -315,7 +322,7 @@ verification-gate mcp
 stdio only; stdout is the protocol, diagnostics go to stderr.
 `VERIFICATION_GATE_ROOT` selects the project root; otherwise the server uses cwd.
 
-### 5.2 Exposed tools (12)
+### 5.2 Exposed tools (14)
 
 | Tool | Arguments | Behavior |
 |---|---|---|
@@ -329,6 +336,8 @@ stdio only; stdout is the protocol, diagnostics go to stderr.
 | `begin_task` | `task_id`, `requirements?` | Create a task record scoped by the project policy; requirements are not evidence |
 | `get_task` | `task_id` | Read a task; returns `evaluated: false` |
 | `register_requirements` | `task_id`, `requirements` | Append requirements to an open task |
+| `add_task_evidence` | `task_id`, `evidence_ref`, `requirement_id?` | Link existing recorded evidence to a task (never creates evidence) |
+| `evaluate_task` | `task_id`, `complete?=false` | Evaluate requirements with the engine; optionally complete when all satisfied |
 | `get_session_status` | `session_id?` | Status counts; session filtering is by evidence linkage |
 | `get_verification_report` | — | Aggregated project report (assessments/evidence/tasks/integrity) |
 
@@ -354,31 +363,27 @@ tool.
 The plugin supplies the same server inline and in `.mcp.json` with
 `alwaysLoad: true`.
 
-## 6. Task and policy flow (current limits)
+## 6. Task and policy flow
 
 `verification-gate.toml` is a strict TOML policy document parsed by
-`verification_gate.policy`. When present in the project root, MCP `begin_task`
+`verification_gate.policy`. When present in the project root, CLI/MCP `task begin`
 loads it and records `policy_source: "file"` plus a SHA-256
 `policy_fingerprint`; otherwise a fixed empty advisory policy is used
-(`policy_source: "default"`). An invalid policy makes `begin_task` return a
-`ToolError`.
+(`policy_source: "default"`). An invalid policy fails with a visible error
+(CLI exit 2 / MCP `ToolError`). `verification-gate policy init` generates a valid template.
 
-Requirements use `claim_type`, `params`, optional `requirement_id` and optional
-`max_evidence_age_seconds`. They are claim specifications: evidence, status and
-verdict fields are rejected.
+Requirements use `claim_type` plus `parameters` (CLI tuple/JSON uses `params` or
+`parameters`), optional `requirement_id` and optional `max_evidence_age_seconds`.
+They are claim specifications: evidence, status and verdict fields are rejected.
 
-What does **not** exist yet:
-
-- MCP has no `evaluate_task`/`complete_task` tool; `get_task` says the task is not
-  automatically evaluated. Use the CLI `task evaluate`, or submit each requirement
-  as a normal `claim_evidence` call and compare statuses yourself.
-- The example at `examples/policy/verification-gate.toml` does not parse with the
-  current loader (it uses `deployment`, `git`, `release` and `tasks` tables that
-  the strict loader rejects). Use `verification-gate policy init` or the shape
-  documented in `policy.py`.
-- MCP reports the policy fingerprint but does not detect later policy edits;
-  `verification-gate task evaluate --policy PATH` reports `policy_mismatch` when
-  the supplied policy differs from the one recorded at task start.
+Standalone flow: `task begin` (CLI) or `begin_task` (MCP) → record evidence
+(probe_http, Python `EvidenceStore.append`, hook collector) → `task add-evidence`
+(CLI) or `add_task_evidence` (MCP) → `task evaluate`/`evaluate_task` →
+`task complete`/`evaluate_task(complete=true)`. `evaluate_task` reports
+`complete|incomplete|policy_mismatch`; `complete: true` only flips task status when
+every requirement's assessment is `VERIFIED`. `examples/policy/verification-gate.toml`
+parses with the loader. Policy fingerprint mismatches return `policy_mismatch`.
+`[verification] mode` in TOML is not read by hooks (see `POLICY_ENFORCEMENT_REPORT.md`).
 
 ## 7. HTTP probe
 
@@ -406,13 +411,14 @@ Network policy:
 
 | Area | Status |
 |---|---|
-| Plugin JSON/manifest and component paths | Statically validated (`scripts/validate_plugin.py`, `tests/unit/test_plugin_structure.py`); not `claude plugin validate` |
-| Hook adapter | Fixture-based tests (`tests/integration/test_claude_code_hooks.py`, `tests/integration/test_claude_code_lifecycle.py`); direct CLI runs |
-| MCP server | In-process stdio client tests (`tests/integration/test_mcp.py`, `tests/integration/test_mcp_tools.py`); not a Claude Code MCP client |
-| Live Claude Code session | **Not performed** — `claude` is not installed (`command -v claude` fails) |
-| Marketplace install | **Not performed** |
-| Windows/macOS CI | Matrix added (`.github/workflows/ci.yml`); not executed in this environment |
-| Benchmark | 111-case corpus; `docs/remediation/NEW_BENCHMARK_REPORT.md` records 111/111 expectations matched (engine 0.2.0) |
+| Plugin JSON/manifest and component paths | `scripts/validate_plugin.py` OK; `claude plugin validate . --strict` **passed** with isolated unauthenticated CLI 2.1.353; `--plugin-dir` load listed 1 skill, 1 agent, 16 hooks, 1 MCP server (`docs/v0.3/PLUGIN_RUNTIME_VALIDATION.md`) |
+| Hook adapter | Fixture-based tests (`tests/integration/test_claude_code_hooks.py`, `test_claude_code_lifecycle.py`); no authenticated live session |
+| MCP server (standalone) | Real stdio server + MCP Python SDK client: 14 tools and complete task workflow (`docs/standalone/MCP_INDEPENDENT_VALIDATION.md`) |
+| MCP inside Claude Code | **Not performed** (no authenticated session) |
+| Live authenticated Claude Code session | **Not performed** — `loggedIn: false`; no credentials used |
+| Standalone CLI/Python | End-to-end scenarios 1–10 (`docs/standalone/END_TO_END_TEST_REPORT.md`) |
+| Windows/macOS CI | Matrix in `.github/workflows/ci.yml`; passed on v0.2 `main`; branch CI not pushed/run |
+| Benchmark | 111-case synthetic corpus; 111/111 (`docs/BENCHMARKS.md`) |
 
 See `docs/claude-code/LIVE_TEST_REPORT.md` and `docs/claude-code/QUICKSTART.md` for
 the plugin-specific record.

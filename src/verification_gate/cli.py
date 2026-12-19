@@ -273,8 +273,22 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
 
 
 def _cmd_evidence(args: argparse.Namespace) -> int:
-    session_id = _check_session_id(args.session_id)
     engine = _build_engine(args)
+    if args.verify:
+        if args.session_id is not None or args.limit != 20:
+            raise _CliInputError("--verify cannot be combined with --limit or --session-id")
+        errors = engine.store.integrity_errors()
+        loaded = engine.store.load()
+        _emit_json(
+            {
+                "ok": not errors,
+                "project_id": engine.store.project_id,
+                "records": len(loaded.records),
+                "errors": errors,
+            }
+        )
+        return EXIT_OK if not errors else EXIT_NEGATIVE
+    session_id = _check_session_id(args.session_id)
     limit = max(1, min(int(args.limit), 100))
     evidence = engine.list_evidence(limit=limit, session_id=session_id)
     _emit_json({"project_id": engine.store.project_id, "evidence": evidence})
@@ -404,11 +418,188 @@ def _cmd_policy(args: argparse.Namespace) -> int:
     return EXIT_INPUT
 
 
+def _effective_task_policy(root: Path, policy_path: str | None) -> tuple[Any, str, str]:
+    """Load --policy, else project verification-gate.toml, else an empty default."""
+    from .policy import PolicyError, default_policy, load_policy, policy_fingerprint
+
+    if policy_path:
+        try:
+            policy = load_policy(Path(policy_path).expanduser())
+        except (PolicyError, OSError) as exc:
+            raise _CliInputError(f"invalid policy: {_safe_text(str(exc), 300)}") from exc
+        return policy, os.fspath(Path(policy_path).expanduser()), policy_fingerprint(policy)
+    project_policy = root / "verification-gate.toml"
+    if project_policy.is_file():
+        try:
+            policy = load_policy(project_policy)
+        except (PolicyError, OSError) as exc:
+            raise _CliInputError(f"project policy is invalid: {_safe_text(str(exc), 300)}") from exc
+        return policy, os.fspath(project_policy), policy_fingerprint(policy)
+    policy = default_policy()
+    return policy, "default", policy_fingerprint(policy)
+
+
+def _load_requirements_arg(args: argparse.Namespace) -> Any:
+    inline = getattr(args, "requirements_json", None)
+    file_arg = getattr(args, "requirements_file", None)
+    if inline is not None and file_arg is not None:
+        raise _CliInputError("use either --requirements-json or --requirements-file, not both")
+    source: str | None = None
+    raw: str | None = None
+    if inline is not None:
+        raw, source = inline, "--requirements-json"
+    elif file_arg is not None:
+        try:
+            data = Path(file_arg).expanduser().read_bytes()
+        except OSError as exc:
+            raise _CliInputError(
+                f"cannot read requirements file: {_safe_text(exc.strerror or str(exc), 200)}"
+            ) from exc
+        if len(data) > MAX_PAYLOAD_BYTES:
+            raise _CliInputError(f"requirements file exceeds {MAX_PAYLOAD_BYTES} bytes")
+        raw, source = data.decode("utf-8", errors="strict"), "--requirements-file"
+    if raw is None:
+        return None
+    try:
+        return json.loads(raw)
+    except ValueError as exc:
+        raise _CliInputError(f"{source} is not valid JSON: {_safe_text(str(exc), 200)}") from exc
+
+
+def _project_policy_for_evaluation(root: Path, policy_arg: str | None) -> tuple[Any, str]:
+    """Load --policy when given, else the project verification-gate.toml if present.
+
+    Returns (policy, source) where policy is None only when neither exists. Using the
+    project file by default ensures a later policy edit is detected as policy_mismatch.
+    """
+    from .policy import PolicyError, load_policy
+
+    if policy_arg:
+        target = Path(policy_arg).expanduser()
+        try:
+            return load_policy(target), os.fspath(target)
+        except (PolicyError, OSError) as exc:
+            raise _CliInputError(f"invalid policy: {_safe_text(str(exc), 300)}") from exc
+    candidate = root / "verification-gate.toml"
+    if candidate.is_file():
+        try:
+            return load_policy(candidate), os.fspath(candidate)
+        except (PolicyError, OSError) as exc:
+            raise _CliInputError(f"project policy is invalid: {_safe_text(str(exc), 300)}") from exc
+    return None, "task-recorded"
+
+
+def _task_report_text(task: dict[str, Any], evaluation: dict[str, Any], policy_source: str) -> str:
+    lines = [
+        f"task: {task.get('task_id')}",
+        f"task_status: {task.get('status')}",
+        f"evaluation: {evaluation.get('status')}",
+        f"policy_fingerprint: {evaluation.get('policy_fingerprint') or task.get('policy_fingerprint')}",
+        f"policy_source: {policy_source}",
+        f"created_at: {task.get('created_at')}",
+        f"evaluated_at: {evaluation.get('evaluated_at')}",
+        f"requirements: {evaluation.get('satisfied', 0)}/{evaluation.get('total', 0)} satisfied",
+    ]
+    for item in evaluation.get("requirements", []):
+        lines.append(
+            f"  - [{item.get('status')}] {item.get('requirement_id')} ({item.get('claim_type')}): "
+            f"{item.get('reason', '')}"
+        )
+    refs = task.get("evidence_refs") or []
+    lines.append(f"evidence_refs: {len(refs)}")
+    for entry in refs:
+        rid = entry.get("requirement_id") if isinstance(entry, dict) else None
+        lines.append(f"  - {entry.get('evidence_ref')} (requirement={rid or 'task-wide'})")
+    missing = evaluation.get("missing") or []
+    lines.append(f"missing: {', '.join(str(m) for m in missing) if missing else 'none'}")
+    return "\n".join(lines)
+
+
 def _cmd_task(args: argparse.Namespace) -> int:
     from .tasks import TaskError, TaskStore
 
     root = _resolve_root(args.root)
     store = TaskStore(state_dir=_resolve_state_dir(args.state_dir), project_root=root)
+    if args.task_command == "begin":
+        policy, source, fingerprint = _effective_task_policy(root, args.policy)
+        requirements = _load_requirements_arg(args)
+        if requirements is None:
+            source_set = policy.task_requirements
+            if source_set.as_claim_requirements():
+                requirements = source_set
+            elif policy.requirements.as_claim_requirements():
+                requirements = policy.requirements
+            else:
+                requirements = []
+        try:
+            created_task = store.begin_task(args.task_id, requirements, fingerprint)
+        except TaskError as exc:
+            _eprint(f"invalid task: {_safe_text(str(exc), 300)}")
+            return EXIT_INPUT
+        _emit_json(
+            {
+                "task": created_task,
+                "policy_source": source,
+                "policy_fingerprint": fingerprint,
+                "requirement_count": len(created_task["requirements"]),
+            }
+        )
+        return EXIT_OK
+    if args.task_command == "add-evidence":
+        engine = _build_engine(args)
+        if engine.store.get(args.evidence_ref) is None:
+            _eprint(f"evidence not found: {_safe_text(args.evidence_ref, 80)}")
+            return EXIT_INPUT
+        try:
+            updated = store.add_evidence_ref(args.task_id, args.evidence_ref, args.requirement_id)
+        except TaskError as exc:
+            _eprint(f"invalid task evidence: {_safe_text(str(exc), 300)}")
+            return EXIT_INPUT
+        _emit_json({"task": updated, "evidence_ref": args.evidence_ref})
+        return EXIT_OK
+    if args.task_command == "complete":
+        from .engine import VerificationEngine
+
+        engine = VerificationEngine(
+            store=EvidenceStore(state_dir=store.state_dir, project_root=root), root=root
+        )
+        policy, _source = _project_policy_for_evaluation(root, args.policy)
+        try:
+            evaluation = store.complete_task(args.task_id, engine, policy=policy)
+        except Exception as exc:  # TaskNotCompleteError carries evaluation; TaskError is input
+            from .tasks import TaskNotCompleteError
+
+            if isinstance(exc, TaskNotCompleteError):
+                _emit_json(exc.evaluation)
+                _eprint(f"task not complete: {_safe_text(str(exc), 300)}")
+                return EXIT_NEGATIVE
+            if isinstance(exc, TaskError):
+                _eprint(f"invalid task completion: {_safe_text(str(exc), 300)}")
+                return EXIT_INPUT
+            raise
+        _emit_json(evaluation)
+        return EXIT_OK
+    if args.task_command == "report":
+        from .engine import VerificationEngine
+
+        report_task = store.get_task(args.task_id)
+        if report_task is None:
+            _eprint(f"task not found: {_safe_text(args.task_id, 80)}")
+            return EXIT_NEGATIVE
+        engine = VerificationEngine(
+            store=EvidenceStore(state_dir=store.state_dir, project_root=root), root=root
+        )
+        policy, source = _project_policy_for_evaluation(root, args.policy)
+        try:
+            evaluation = store.evaluate_task(args.task_id, engine, policy=policy)
+        except TaskError as exc:
+            _eprint(_safe_text(str(exc), 300))
+            return EXIT_INPUT
+        if args.format == "json":
+            _emit_json({"task": report_task, "evaluation": evaluation, "policy_source": source})
+        else:
+            _emit_line(_task_report_text(report_task, evaluation, source))
+        return EXIT_OK if evaluation.get("status") == "complete" else EXIT_NEGATIVE
     if args.task_command == "list":
         _emit_json(
             {
@@ -426,21 +617,19 @@ def _cmd_task(args: argparse.Namespace) -> int:
         )
         return EXIT_OK
     if args.task_command == "status":
-        record = store.get_task(args.task_id)
-        if record is None:
+        status_task = store.get_task(args.task_id)
+        if status_task is None:
             _eprint(f"task not found: {_safe_text(args.task_id, 80)}")
             return EXIT_NEGATIVE
-        _emit_json(record)
+        _emit_json(status_task)
         return EXIT_OK
     if args.task_command == "evaluate":
         from .engine import VerificationEngine
 
-        engine = VerificationEngine(store=EvidenceStore(state_dir=store.state_dir, project_root=root), root=root)
-        policy = None
-        if args.policy:
-            from .policy import load_policy
-
-            policy = load_policy(Path(args.policy).expanduser())
+        engine = VerificationEngine(
+            store=EvidenceStore(state_dir=store.state_dir, project_root=root), root=root
+        )
+        policy, _source = _project_policy_for_evaluation(root, args.policy)
         try:
             evaluation = store.evaluate_task(args.task_id, engine, policy=policy)
         except TaskError as exc:
@@ -455,7 +644,15 @@ def _cmd_task(args: argparse.Namespace) -> int:
 def _cmd_health(args: argparse.Namespace) -> int:
     """Report verification/enforcement health without changing state."""
     from .locking import lock_backend
-    from .mcp import server as _mcp_server  # noqa: F401  (import check only)
+
+    mcp_importable = True
+    try:
+        from .mcp import server as _mcp_server  # noqa: F401  (import check only)
+    except ModuleNotFoundError as exc:
+        if exc.name == "mcp" or (exc.name or "").startswith("mcp."):
+            mcp_importable = False
+        else:
+            raise
 
     root = _resolve_root(args.root)
     state_dir = _resolve_state_dir(args.state_dir)
@@ -488,7 +685,7 @@ def _cmd_health(args: argparse.Namespace) -> int:
             "bundled": plugin_dir.is_dir(),
             "manifest": (plugin_dir / ".claude-plugin" / "plugin.json").is_file(),
         },
-        "mcp": {"importable": True},
+        "mcp": {"importable": mcp_importable},
     }
     _emit_json(report)
     return EXIT_OK if enforcement in ("ACTIVE", "DISABLED") else EXIT_NEGATIVE
@@ -656,6 +853,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p = subparsers.add_parser("evidence", help="List recent recorded evidence summaries")
     p.add_argument("--limit", type=int, default=20, help="Maximum records, clamped to 1-100 (default: 20)")
     p.add_argument("--session-id", metavar="ID", help="Only show evidence recorded for this session")
+    p.add_argument("--verify", action="store_true", help="Verify store integrity instead of listing")
     _add_store_args(p)
     p.set_defaults(func=_cmd_evidence)
 
@@ -722,12 +920,32 @@ def _build_parser() -> argparse.ArgumentParser:
     policy_check.add_argument("--path", default="verification-gate.toml", metavar="PATH")
     policy_check.set_defaults(func=_cmd_policy)
 
-    p = subparsers.add_parser("task", help="Inspect task-scoped verification requirements")
+    p = subparsers.add_parser("task", help="Manage and evaluate task-scoped verification requirements")
     task_sub = p.add_subparsers(dest="task_command", metavar="COMMAND", required=True)
     _add_store_args(task_sub.add_parser("list", help="List tasks in this project"))
     task_status = task_sub.add_parser("status", help="Show one task")
     task_status.add_argument("task_id")
     _add_store_args(task_status)
+    task_begin = task_sub.add_parser("begin", help="Register a task with verification requirements")
+    task_begin.add_argument("task_id")
+    task_begin.add_argument("--requirements-json", metavar="JSON", help="Requirements as a JSON array/object")
+    task_begin.add_argument("--requirements-file", metavar="PATH", help="JSON file of requirements")
+    task_begin.add_argument("--policy", metavar="PATH", help="Policy file whose task/requirements to use")
+    _add_store_args(task_begin)
+    task_add = task_sub.add_parser("add-evidence", help="Attach recorded evidence to a task")
+    task_add.add_argument("task_id")
+    task_add.add_argument("evidence_ref", help="Recorded evidence id (ev_...)")
+    task_add.add_argument("--requirement-id", metavar="ID", help="Requirement this evidence targets")
+    _add_store_args(task_add)
+    task_complete = task_sub.add_parser("complete", help="Complete a task only if all requirements are verified")
+    task_complete.add_argument("task_id")
+    task_complete.add_argument("--policy", metavar="PATH", help="Policy file to check fingerprint against")
+    _add_store_args(task_complete)
+    task_report = task_sub.add_parser("report", help="Evaluate a task and print a human or JSON report")
+    task_report.add_argument("task_id")
+    task_report.add_argument("--format", choices=("text", "json"), default="text")
+    task_report.add_argument("--policy", metavar="PATH", help="Policy file to check fingerprint against")
+    _add_store_args(task_report)
     task_eval = task_sub.add_parser("evaluate", help="Evaluate a task against its requirements")
     task_eval.add_argument("task_id")
     task_eval.add_argument("--policy", metavar="PATH", help="Policy file to check requirements against")

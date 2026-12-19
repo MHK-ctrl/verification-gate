@@ -44,6 +44,8 @@ EXPECTED_TOOLS = {
     "begin_task",
     "get_task",
     "register_requirements",
+    "add_task_evidence",
+    "evaluate_task",
     "get_session_status",
     "get_verification_report",
 }
