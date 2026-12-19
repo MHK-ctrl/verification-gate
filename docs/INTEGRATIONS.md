@@ -162,7 +162,7 @@ Machine-readable JSON goes to stdout; diagnostics go to stderr.
 | `VERIFICATION_GATE_STATE_DIR` | Override state directory (default `~/.local/state/verification-gate` or `$XDG_STATE_HOME/verification-gate`) |
 | `VERIFICATION_GATE_ROOT` | MCP project root (default cwd) |
 | `VERIFICATION_GATE_DEBUG=1` | Print tracebacks on stderr for hook/CLI errors |
-| `VERIFICATION_GATE_MODE` | Mode reported by `health` (`advisory`/`strict`/`disabled`); hooks read the CLI flag, not this variable |
+| `VERIFICATION_GATE_MODE` | Hook enforcement mode (`advisory`/`strict`/`disabled`); CLI `--mode` defaults to this variable, and `health` reports it |
 | `VERIFICATION_GATE_ALLOW_PRIVATE=1` | Explicitly allow probe targets on loopback/private/link-local/reserved networks |
 | `VERIFICATION_GATE_VERIFY_GIT_REMOTE=1` | Enable the live `git ls-remote` observation for `git_changes_pushed` |
 | `VERIFICATION_GATE_DISABLE_RELEASE_PROBE=1` | Disable the built-in GitHub/PyPI/npm release probe |
@@ -231,7 +231,7 @@ that was not exercised here.
 
 ### 3.3 What the hooks actually do
 
-`hooks/hooks.json` configures **16 events**. Only two can enforce:
+`hooks/hooks.json` configures **16 events**. `Stop`/`SubagentStop` and `TaskCompleted` can enforce in strict mode:
 
 | Event | Handler behavior | Blocks? |
 |---|---|---|
@@ -242,7 +242,7 @@ that was not exercised here.
 | `PostToolBatch` | Records an untrusted `context_summary` (`batch_size`, tool names) | No (placeholder) |
 | `SessionStart` | Records session context; prints a reminder | No |
 | `UserPromptSubmit` | Lists recent session evidence as `systemMessage` | No |
-| `TaskCompleted` | Records `task_id` in a `context_summary`; advisory reminder | No (no requirement check) |
+| `TaskCompleted` | Evaluates registered task requirements with the engine; advisory warning or strict block (cap 3); completes only when all requirements are VERIFIED | Strict only |
 | `PreCompact` | Builds an evidence ledger and records it; returns `additionalContext` | No |
 | `PostCompact` | Records the compact summary; advisory reminder | No |
 | `Interrupt` | Records an untrusted interruption marker | No |
@@ -385,7 +385,7 @@ Standalone flow: `task begin` (CLI) or `begin_task` (MCP) → record evidence
 every requirement's assessment is `VERIFIED`. Repeat completion on an already-completed
 task is rejected (CLI exit 2 / MCP tool error). `examples/policy/verification-gate.toml`
 parses with the loader. Policy fingerprint mismatches return `policy_mismatch`.
-`[verification] mode` in TOML is not read by hooks (see `POLICY_ENFORCEMENT_REPORT.md`).
+`[verification] mode` in TOML is not read by hooks (see `docs/v0.3/POLICY_ENFORCEMENT_REPORT.md`).
 
 ## 7. HTTP probe
 

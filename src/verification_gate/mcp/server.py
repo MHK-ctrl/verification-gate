@@ -687,7 +687,8 @@ def create_server(
             open_world_hint=False,
         ),
     )
-    def claim_evidence(submission: dict[str, Any]) -> dict[str, Any]:
+    def claim_evidence(ctx: Context, submission: dict[str, Any]) -> dict[str, Any]:
+        _reject_unknown(ctx, frozenset({"submission"}))
         if not isinstance(submission, dict):
             raise ToolError("invalid claim submission: submission must be a JSON object")
         try:
@@ -719,7 +720,8 @@ def create_server(
             open_world_hint=False,
         ),
     )
-    def get_claim(claim_id: str) -> dict[str, Any]:
+    def get_claim(ctx: Context, claim_id: str) -> dict[str, Any]:
+        _reject_unknown(ctx, frozenset({"claim_id"}))
         if not isinstance(claim_id, str) or not _CLAIM_ID_RE.fullmatch(claim_id):
             raise ToolError(
                 "invalid claim_id: expected claim_ followed by 16-32 lowercase hex characters"
@@ -743,7 +745,10 @@ def create_server(
             open_world_hint=False,
         ),
     )
-    def list_evidence(limit: int = 20, session_id: str | None = None) -> dict[str, Any]:
+    def list_evidence(
+        ctx: Context, limit: int = 20, session_id: str | None = None
+    ) -> dict[str, Any]:
+        _reject_unknown(ctx, frozenset({"limit", "session_id"}))
         if isinstance(limit, bool) or not isinstance(limit, int):
             raise ToolError("invalid limit: expected an integer")
         bounded_limit = max(1, min(limit, 100))
@@ -818,11 +823,11 @@ def create_server(
         name="verify_git_remote",
         description=_VERIFY_GIT_REMOTE_DESCRIPTION,
         annotations=ToolAnnotations(
-            title="Check remote git state (unsupported)",
+            title="Check live remote git state (read-only)",
             read_only_hint=True,
             destructive_hint=False,
             idempotent_hint=True,
-            open_world_hint=False,
+            open_world_hint=True,
         ),
     )
     def verify_git_remote(
@@ -956,8 +961,16 @@ def create_server(
         _validate_task_id(task_id)
         if requirements is not None and not isinstance(requirements, list):
             raise ToolError("invalid requirements: expected a list of requirement objects")
-        required = _coerce_claim_requirements(requirements)
         policy, policy_source = _effective_policy(engine.root)
+        if requirements is None:
+            # Match CLI: with no explicit requirements, materialize the project policy's
+            # task requirements (or requirements) when present.
+            policy_set = policy.task_requirements
+            if not policy_set.as_claim_requirements():
+                policy_set = policy.requirements
+            required: Any = policy_set if policy_set.as_claim_requirements() else []
+        else:
+            required = _coerce_claim_requirements(requirements)
         try:
             record = task_store.begin_task(task_id, required, policy_fingerprint(policy))
         except TaskExistsError:
@@ -1112,6 +1125,11 @@ def create_server(
         complete: bool = False,
     ) -> dict[str, Any]:
         _reject_unknown(ctx, frozenset({"task_id", "complete"}))
+        raw_args = _raw_arguments(ctx)
+        if "complete" in raw_args and not isinstance(raw_args["complete"], bool):
+            raise ToolError("invalid complete: expected a boolean (true/false)")
+        if "task_id" in raw_args and not isinstance(raw_args["task_id"], str):
+            raise ToolError("invalid task_id: expected a string")
         _validate_task_id(task_id)
         if not isinstance(complete, bool):
             raise ToolError("invalid complete: expected a boolean")

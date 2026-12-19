@@ -12,11 +12,10 @@ mode = "advisory"
 
 [requirements]
 max_evidence_age_seconds = 600
-required_branch = "main"
-remote = "origin"
-protected_paths = ["pyproject.toml"]
-health_urls = ["https://app.example.com/health"]
-release_registries = ["pypi"]
+# Note: only required_claims and required_test_commands (plus max_evidence_age_seconds)
+# are materialized into task requirements in v0.3. Other schema-valid fields
+# (required_branch, remote, protected_paths, environments, health_urls,
+# release_registries) are parsed metadata and are NOT enforced by task evaluation yet.
 required_claims = [
   { claim_type = "tests_passed", params = { command = "pytest -q" } },
   { claim_type = "git_changes_committed", params = { repo = "." } },

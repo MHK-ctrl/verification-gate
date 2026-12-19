@@ -228,6 +228,8 @@ verification-gate evidence --verify --root .
   `EvidenceStore.append`, hooks, or MCP) and referenced by `ev_...` id.
 - External agents/tools can use the same engine via **MCP** (`verification-gate mcp`, 14
   tools including `begin_task`/`add_task_evidence`/`evaluate_task`) or the **Python API**.
+- Tests: `tests/standalone/` (14 offline tests) cover scenarios 1–10 and real-stdio MCP;
+  see `docs/standalone/END_TO_END_TEST_REPORT.md` / `MCP_INDEPENDENT_VALIDATION.md`.
 - Full guide: `docs/standalone/QUICKSTART.md`; commands: `docs/standalone/CLI_WORKFLOW.md`;
   ten executed standalone scenarios: `docs/standalone/END_TO_END_TEST_REPORT.md`.
 
@@ -261,7 +263,8 @@ Inside the session, `/plugin`, `/hooks` and `/mcp` show what loaded.
 - `PostToolUse` / `PostToolUseFailure` (Bash): record `process`/`test_run` evidence.
 - `Stop` / `SubagentStop`: detect completion claims and warn (`advisory`) or block
   (`strict`, cap 3).
-- 12 lifecycle events that record **untrusted audit context** only.
+- `TaskCompleted`: evaluates registered task requirements; strict mode can block.
+- Other lifecycle events record **untrusted audit context** / advisory context only.
 - `/verification-gate:verify`, `verify-status`, `verify-release` commands; a
   skill; and an `evidence-reviewer` agent.
 - The same MCP server as a plugin MCP entry.
@@ -331,7 +334,7 @@ verification-gate task evaluate TASK_ID --root .
 verification-gate task complete TASK_ID --root .
 verification-gate task report TASK_ID --root .
 verification-gate evidence --verify --root .
-verification-gate schema --check schemas/
+verification-gate schema --check schemas/   # checkout/export only (wheel omits top-level schemas/)
 verification-gate hook claude-code --event stop --mode advisory
 verification-gate benchmark
 verification-gate version
@@ -411,14 +414,15 @@ also states the working-tree caveat.
 
 - **Eliminated (3):** MCP now exposes evidence collection; built-in release
   probes exist for GitHub/PyPI/npm; evidence/task/hook locking is portable.
-- **Mitigated (15):** parser coverage, parameters via policy/task evaluation,
-  session scoping, freshness, block cap, layered detector, hook input validation,
-  health reporting, HTTP SSRF policy, opt-in live git remote, large-file hashing,
-  secret redaction, TOCTOU re-observation, expanded benchmark.
-- **Irreducible (12):** ten-claim scope, exit status ≠ correctness,
+- **Mitigated (16):** parser coverage, policy/task requirements, session scoping,
+  freshness, block cap, layered detector, hook input validation, health reporting,
+  HTTP SSRF policy, opt-in live git remote, large-file hashing, secret redaction,
+  TOCTOU re-observation, expanded benchmark, and log truncation detection via
+  signed head checkpoint.
+- **Irreducible (11):** ten-claim scope, exit status ≠ correctness,
   informational `validated_until`, observation-only PostToolUse,
-  already-displayed text, hook bypass, interrupts, no live Claude Code test, log
-  growth/no rotation, same-user attacker, no formal audit, Python/OS support.
+  already-displayed text, hook bypass, interrupts, no live Claude Code test,
+  same-user attacker, no formal audit, Python/OS support.
 
 See `docs/LIMITATIONS.md` for the full L1–L30 register with file/test evidence.
 
@@ -474,7 +478,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs:
 
 - Tests on Ubuntu 3.11/3.12/3.13 and macOS/Windows 3.13
 - Lint (`ruff`), type-check (`mypy`), `pytest`
-- Schema check (`verification-gate schema --check schemas`)
+- Schema check (`verification-gate schema --check schemas`, checkout/export)
 - Benchmark run
 - Plugin structure validation
 - Package build and wheel/sdist smoke tests
@@ -517,14 +521,13 @@ Copyright (c) 2026 MHK-ctrl
 - [x] Native Claude Code plugin (structurally validated; live test blocked)
 - [x] Built-in GitHub/PyPI/npm release probes
 - [x] Optional live `git ls-remote` verification
-- [x] MCP observation/task/session tools
+- [x] MCP observation/task/session tools (14 tools incl. `evaluate_task`/`add_task_evidence`)
+- [x] Standalone CLI/Python workflow with `task begin/add-evidence/evaluate/complete/report`
 - [x] Layered detector v2 and 111-case benchmark corpus
-- [x] Portable hook-state locking; macOS/Windows CI matrix
+- [x] Portable evidence/task/hook locking; macOS/Windows CI matrix on main
 - [x] `verification-gate.toml` loader and task evaluation CLI
-- [x] Portable evidence/task/hook locking; macOS/Windows CI matrix
-- [ ] MCP `evaluate_task`/`complete_task` tools
-- [ ] Fix the example policy
-- [ ] Live Claude Code runtime test (`--plugin-dir`, `/hooks`, `/mcp`, compaction)
+- [x] Example policy parses with the strict loader
+- [ ] Live authenticated Claude Code runtime test (`--plugin-dir`, `/hooks`, `/mcp`, compaction) — plugin validate/load done; see `docs/v0.3/REAL_RUNTIME_TEST_REPORT.md`
 - [ ] Evidence log segmentation/retention and key rotation
 - [ ] Independently measured detector precision/recall
 - [ ] Additional claim types (e.g. `lint_passed`, `typecheck_passed`)

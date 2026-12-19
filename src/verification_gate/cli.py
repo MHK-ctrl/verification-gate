@@ -334,7 +334,6 @@ def _cmd_hook_claude_code(args: argparse.Namespace) -> int:
         "post-compact": "PostCompact",
         "interrupt": "Interrupt",
         "stop-failure": "StopFailure",
-        "session-end": "SessionEnd",
         "cwd-changed": "CwdChanged",
         "directory-added": "DirectoryAdded",
         "worktree-create": "WorktreeCreate",
@@ -376,8 +375,8 @@ mode = "advisory"
 
 [requirements]
 max_evidence_age_seconds = 600
-required_branch = "main"
-remote = "origin"
+# Only required_claims and required_test_commands are materialized into task
+# requirements in 0.3; other policy fields are validated metadata (see docs).
 required_claims = [
   {{ claim_type = "tests_passed", params = {{ command = "pytest -q" }} }},
   {{ claim_type = "git_changes_committed", params = {{ repo = "." }} }},
@@ -404,13 +403,35 @@ def _cmd_policy(args: argparse.Namespace) -> int:
         except (PolicyError, OSError) as exc:
             _eprint(f"invalid policy: {_safe_text(str(exc), 300)}")
             return EXIT_INPUT
+        requirements_dict = policy.requirements.to_dict()
+        materialized = ["required_claims", "required_test_commands", "max_evidence_age_seconds"]
+        not_materialized = [
+            field
+            for field in (
+                "protected_paths",
+                "required_branch",
+                "remote",
+                "environments",
+                "health_urls",
+                "release_registries",
+            )
+            if requirements_dict.get(field) not in ([], None, "")
+        ]
         _emit_json(
             {
                 "ok": True,
                 "fingerprint": policy_fingerprint(policy),
                 "project": policy.project_name,
                 "mode": policy.mode,
-                "requirements": policy.requirements.to_dict(),
+                "requirements": requirements_dict,
+                "materialized_task_fields": materialized,
+                "not_materialized_in_0_3": not_materialized,
+                "note": (
+                    "Task requirements materialize only required_claims and "
+                    "required_test_commands (plus max_evidence_age_seconds); the listed "
+                    "not_materialized_in_0_3 policy fields are validated but not enforced "
+                    "by task evaluation in v0.3."
+                ),
             }
         )
         return EXIT_OK
@@ -427,7 +448,7 @@ def _effective_task_policy(root: Path, policy_path: str | None) -> tuple[Any, st
             policy = load_policy(Path(policy_path).expanduser())
         except (PolicyError, OSError) as exc:
             raise _CliInputError(f"invalid policy: {_safe_text(str(exc), 300)}") from exc
-        return policy, os.fspath(Path(policy_path).expanduser()), policy_fingerprint(policy)
+        return policy, os.path.realpath(Path(policy_path).expanduser()), policy_fingerprint(policy)
     project_policy = root / "verification-gate.toml"
     if project_policy.is_file():
         try:
@@ -477,7 +498,7 @@ def _project_policy_for_evaluation(root: Path, policy_arg: str | None) -> tuple[
     if policy_arg:
         target = Path(policy_arg).expanduser()
         try:
-            return load_policy(target), os.fspath(target)
+            return load_policy(target), os.path.realpath(target)
         except (PolicyError, OSError) as exc:
             raise _CliInputError(f"invalid policy: {_safe_text(str(exc), 300)}") from exc
     candidate = root / "verification-gate.toml"
@@ -585,7 +606,11 @@ def _cmd_task(args: argparse.Namespace) -> int:
     if args.task_command == "report":
         from .engine import VerificationEngine
 
-        report_task = store.get_task(args.task_id)
+        try:
+            report_task = store.get_task(args.task_id)
+        except TaskError as exc:
+            _eprint(f"invalid task: {_safe_text(str(exc), 300)}")
+            return EXIT_INPUT
         if report_task is None:
             _eprint(f"task not found: {_safe_text(args.task_id, 80)}")
             return EXIT_NEGATIVE
@@ -620,7 +645,11 @@ def _cmd_task(args: argparse.Namespace) -> int:
         )
         return EXIT_OK
     if args.task_command == "status":
-        status_task = store.get_task(args.task_id)
+        try:
+            status_task = store.get_task(args.task_id)
+        except TaskError as exc:
+            _eprint(f"invalid task: {_safe_text(str(exc), 300)}")
+            return EXIT_INPUT
         if status_task is None:
             _eprint(f"task not found: {_safe_text(args.task_id, 80)}")
             return EXIT_NEGATIVE
@@ -896,7 +925,6 @@ def _build_parser() -> argparse.ArgumentParser:
             "post-compact",
             "interrupt",
             "stop-failure",
-            "session-end",
             "cwd-changed",
             "directory-added",
             "worktree-create",

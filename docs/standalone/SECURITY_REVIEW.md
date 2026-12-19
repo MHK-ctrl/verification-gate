@@ -17,7 +17,7 @@ small `pytest`-free Python snippets.
 
 ## Verdict
 
-**No BLOCKER found. One HIGH (SEC-01), four MEDIUM (SEC-02..SEC-07), two LOW (SEC-08,
+**No BLOCKER found. One HIGH (SEC-01), six MEDIUM (SEC-02..SEC-07), two LOW (SEC-08,
 SEC-09).** SEC-01 is a forgery path available to an agent that can run shell commands
 as the user; under `SECURITY.md` that is the disclaimed same-user boundary, not a
 privilege escalation. If the standalone release claims protection against a
@@ -108,7 +108,7 @@ not the standalone task/CLI/hook workflow; SEC-01 and SEC-02 were not in that sc
 
 | ID | Disposition | Note |
 |---|---|---|
-| SEC-01 HIGH | **Accepted boundary, documented** | Any same-user process/agent that can execute the CLI (including `hook claude-code` with crafted stdin) or `EvidenceStore.append` can create gate-trusted records. There is no local authentication that a same-user agent cannot also obtain. Do not run untrusted agents with read/write access to the state dir, signing key, or `verification-gate` CLI; sandbox them separately. This is now repeated in `LIMITATIONS.md`/README. |
+| SEC-01 HIGH | **Accepted boundary, documented** | Any same-user process/agent that can execute the CLI (including `hook claude-code` with crafted stdin) or `EvidenceStore.append` can create gate-trusted records. There is no local authentication that a same-user agent cannot also obtain. Do not run untrusted agents with read/write access to the state dir, signing key, or `verification-gate` CLI; sandbox them separately. This is now repeated in `docs/LIMITATIONS.md`/README. |
 | SEC-02 MEDIUM | Accepted/documented | A claim without `parameters.command` matches any latest process/test_run of the type. For strict task checks always include `command` in the requirement (as CLI workflow examples do). |
 | SEC-03 MEDIUM | Accepted/documented | `inspect`/`get_claim` return stored assessments; freshness is evaluated when a claim is evaluated, not on historical display. Confirm current state with a new evaluation. |
 | SEC-04 MEDIUM | Accepted/documented | Deleting `.head` alongside the log is within the same-user boundary; key rotation/retention not implemented. |

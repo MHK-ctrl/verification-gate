@@ -3,7 +3,8 @@
 ## Supported versions
 
 `verification-gate` is pre-1.0 software. Security fixes are provided for the latest
-released `0.2.x` source on the `main` branch. Older commits and forks are not
+released `0.3.x` source on the `main` branch once v0.3 is published (v0.2.0 is the current
+published source until then). Older commits and forks are not
 supported.
 
 ## Reporting a vulnerability
@@ -48,8 +49,9 @@ In scope:
 - integrity bypasses of the evidence store, payload/response caps, or schema
   validation;
 - plugin or MCP configuration paths that silently disable enforcement when the
-  user reasonably believes it is active (for example inert `mode`, ignored
-  `strictBlockLimit`, or `stateDir` applied to MCP but not hooks);
+  user reasonably believes it is active (v0.3 removed the previously unwired manifest
+  `userConfig`; runtime mode/freshness/cap are environment variables, and TOML
+  `[verification] mode` is documented as not read by hooks);
 - privilege or containment bugs in the task store or policy loader (path escapes,
   symlink writes, accepting evidence/status fields as requirements).
 
@@ -75,8 +77,16 @@ Out of scope (documented design boundaries — see `docs/THREAT_MODEL.md` and
 
 - `verification-gate` never accepts a caller-supplied status; statuses are computed
   from trusted evidence.
-- The MCP server exposes 12 fixed tools: no shell, no arbitrary file write, and no
-  unrestricted network tool. File/repository access is contained to the project
+- Validators confine filesystem/git **local** operations to the project root. The optional
+  read-only `git ls-remote` probe (`validate_remote_state`, MCP `verify_git_remote`) accepts
+  `file://` URLs outside the project root and does not pre-resolve DNS hostnames to block
+  private answers; do not expose the MCP server to untrusted clients. See LIMITATIONS.
+- Same-user boundary: a same-user process/agent with shell access can invoke the CLI or
+  `EvidenceStore.append` to create trusted-format evidence and can read the signing key;
+  local HMAC is tamper-evident, not tamper-proof. Do not run untrusted agents with access
+  to the state directory, key, or CLI.
+- The MCP server exposes 14 fixed tools: no shell, no arbitrary file write, and no
+  unrestricted network tool (14 includes `add_task_evidence` and `evaluate_task`). File/repository access is contained to the project
   root. The only writable state outside the evidence store is the per-project task
   JSON file.
 - The HTTP probe is exposed through the CLI and MCP. It rejects URL credentials and

@@ -11,7 +11,7 @@ Date: 2026-12-19. No Claude Code, no Anthropic login, no model call, no network.
 - **Scope:** protocol-level harness; this does not claim compatibility with every MCP client.
 
 Test file: `tests/standalone/test_mcp_standalone_workflow.py` (2 tests).
-Command result: `14 passed for `tests/standalone` (12 CLI/e2e + 2 MCP).
+Command result: **14 passed** for `tests/standalone` (12 CLI/e2e + 2 MCP).
 
 ## Tools exposed (14)
 
@@ -21,8 +21,9 @@ Original 12 plus `add_task_evidence` and `evaluate_task`:
 `add_task_evidence`, `evaluate_task`, `get_session_status`, `get_verification_report`.
 
 No shell, command execution, file-write, or arbitrary-network tools. Every tool advertises an
-object input schema and rejects unknown arguments; `probe_http` remains the only network tool
-with the same private-target/DNS/size/redirect policy as the CLI.
+object input schema and rejects unknown arguments; `probe_http` is the only HTTP tool (same
+private-target/DNS/size/redirect policy as CLI) and `verify_git_remote` performs a read-only
+live `git ls-remote`.
 
 ## Workflow executed (actual assertions)
 

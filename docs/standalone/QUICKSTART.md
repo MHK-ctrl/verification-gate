@@ -18,7 +18,7 @@ verification-gate version
 ```
 
 From a built wheel/sdist (no PyPI publish yet): `pip install dist/verification_gate-0.3.0-py3-none-any.whl`.
-Requires Python 3.11+; supported and CI-tested on 3.11–3.13 (Linux/macOS/Windows).
+Requires Python 3.11+; CI matrix on `main` targets 3.11–3.13 across Linux/macOS/Windows (v0.3 audit branch CI not pushed/run; local runtime tested on Python 3.13 macOS).
 
 ## 2. Check health and initialize a policy (optional)
 
@@ -35,7 +35,11 @@ verification-gate policy check --path verification-gate.toml
 ```
 
 Edit `verification-gate.toml` to declare `[requirements]` and/or `[task_requirements]`
-(`required_claims` with `claim_type` + `params`). Unknown keys are rejected.
+(`required_claims` with `claim_type` + `params`). Unknown keys are rejected. Only
+`required_claims`/`required_test_commands` (+ `max_evidence_age_seconds`) become task
+requirements in v0.3; other fields are validated metadata not yet enforced (`policy check`
+reports `not_materialized_in_0_3`). Explicit requirements passed to `task begin` replace
+policy-derived ones, so guard custom task creation when a policy must be mandatory.
 
 ## 3. Register a task with explicit requirements
 

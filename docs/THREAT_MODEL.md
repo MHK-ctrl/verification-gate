@@ -1,9 +1,16 @@
 # Threat Model
 
 This document analyzes the security boundary of `verification-gate`, identifies
-what it protects against, and explicitly documents what it does not. It describes
-the source tree at engine `0.2.0` (schema `1.0`) on 2026-12-18, including the
-Claude Code plugin scaffolding and the optional live git/release observations.
+what it protects against, and explicitly documents what it does not.
+
+> **v0.3 release-audit note (2026-12-19):** this file originated as a v0.2.0 threat
+> model; the audit below updated the most contradictory statements. For current
+> standalone security findings, disposition, and accepted risks, treat
+> `docs/standalone/SECURITY_REVIEW.md`, `docs/standalone/INDEPENDENT_REVIEW.md`, and
+> `docs/release/SECURITY_RISK_DISPOSITION.md` as authoritative. Current state:
+> engine `0.3.0`, schema `1.0`, 14 MCP tools incl. `add_task_evidence`/`evaluate_task`,
+> CLI/MCP/Python task workflow, policy loaded by CLI/MCP (Python requires passing policy),
+> signed head checkpoint, and sanitized remote git checks
 
 ## 1. Trust boundary
 
@@ -46,7 +53,7 @@ fundamental limit of a local-only scheme.
 | Claim submission (CLI, MCP, Python) | Untrusted | Strict schema; caller cannot set status, provenance or claim id. |
 | Hook payload | Semi-trusted | Produced by Claude Code; parsed defensively and size-bounded; malformed input fails open. |
 | Plugin configuration (`plugin.json`, `hooks/hooks.json`, `.mcp.json`, marketplace install) | User-controlled | Same-user writable; not integrity-checked; may be invalid or hostile. |
-| Policy file (`verification-gate.toml`) | User-controlled | Parsed strictly by `policy.py`, but not loaded by any CLI/MCP path in this revision. |
+| Policy file (`verification-gate.toml`) | User-controlled | Parsed strictly by `policy.py`; loaded by CLI/MCP task commands (auto project file or `--policy`) and by hook `TaskCompleted`; Python callers must pass `policy` to enforce fingerprint. Only `required_claims`/`required_test_commands` (+ `max_evidence_age_seconds`) materialize as task requirements. |
 | Task records (`tasks*.json`) | User-controlled, unsigned | Requirements and evidence refs only; not evidence; editable by the same user. |
 | Evidence-store records | Trusted only if HMAC/chain verifies | Signature means "written by a holder of the local key", not "observed truth". |
 | Validator observations | Trusted for current state | Read-only, contained; subject to TOCTOU. |
@@ -69,7 +76,7 @@ fundamental limit of a local-only scheme.
 | Secret leakage | Command text redacted/truncated; raw stdout/stderr never stored | Best-effort patterns; hashes allow confirmation attacks |
 | Oversized payload / DoS | 256 KiB CLI/MCP; 2 MiB hook; 50 refs; 40 detail keys; 2000-char commands; 512 MiB hash cap | Linear reads of unbounded logs |
 | HTTP probe SSRF | Private/loopback/link-local/reserved denied by default; DNS resolved once and the validated IP pinned; redirects off by default (opt-in, max 3, same-origin, revalidated); 4 MiB default cap; body not stored | Explicit `VERIFICATION_GATE_ALLOW_PRIVATE=1` opt-in; GET side effects; no authentication |
-| MCP tool surface expansion | 12 fixed tools; no shell; no arbitrary file write; probe/validators contained | Task JSON is writable state; probe can reach allowed public hosts |
+| MCP tool surface expansion | 14 fixed tools; no shell; no arbitrary file write; probe/validators contained | Task JSON is writable state; probe can reach allowed public hosts; `verify_git_remote` can run read-only `git ls-remote` including `file://` outside root and unresolved hostnames (SEC-07) |
 | Hook infrastructure failure traps session | Fail-open: stderr diagnostic, exit 0, no block | Session continues unverified; failure may be silent |
 | Malformed hook input | Size/type checks; strict JSON; unknown events ignored | Payload-shape changes can silently skip observation |
 
@@ -215,14 +222,17 @@ Identifiers are stable for future reviews. Status is **mitigated**, **accepted**
   and reports `policy_source`/`policy_fingerprint`; CLI `task evaluate --policy`
   performs the fingerprint check. Task files are written atomically with `0600`
   and portable locking.
-- **Residual:** MCP has no `evaluate_task`/`complete_task` tool; task gating there
-  is manual. The example policy under `examples/policy/` does not parse with the
-  current loader (`deployment`, `git`, `release`, `tasks` are rejected as unknown
-  keys). Same-user edits to task JSON are undetectable.
-- **Evidence:** `policy.py` (`load_policy`, `parse_policy`,
-  `policy_fingerprint`); `tasks.py` (`TaskStore.begin_task`,
-  `evaluate_task`, `complete_task`); `examples/policy/verification-gate.toml`
-  (verified incompatible); `mcp._effective_policy`; `cli._cmd_task`.
+- **Residual (v0.3):** CLI/MCP have full task evaluation/completion
+  (`evaluate_task`/`task complete`); Python `TaskStore.evaluate_task(policy=None)` skips
+  fingerprint comparison. Explicit requirements passed to `task begin`/`begin_task`
+  override policy-derived requirements while the policy fingerprint is still recorded.
+  `[verification] mode` in TOML is not read by hooks. Non-claim policy fields
+  (`required_branch`, `remote`, etc.) are validated metadata not materialized into task
+  requirements in 0.3 (`policy check` reports this). Example policy parses. Same-user edits
+  to task JSON are undetectable.
+- **Evidence:** `policy.py`; `tasks.py`; `tests/unit/test_policy.py`;
+  `tests/integration/test_policy_cli.py`; `tests/standalone/`;
+  `docs/v0.3/POLICY_ENFORCEMENT_REPORT.md`.
 
 ### T-08 Storage rotation / key rotation
 
@@ -265,21 +275,19 @@ Identifiers are stable for future reviews. Status is **mitigated**, **accepted**
 ### T-10 Plugin/MCP surface vs. task and policy workflow
 
 - **Status:** open (partial wiring), mitigated (documented).
-- **Scenario:** The MCP server registers 12 tools (`claim_evidence`,
-  `get_claim`, `list_evidence`, `verify_filesystem`, `verify_git`,
-  `verify_git_remote`, `probe_http`, `begin_task`, `get_task`,
-  `register_requirements`, `get_session_status`, `get_verification_report`), and
-  the skill/agent text now covers them. But task tools only store requirements;
-  `evaluate_task`/`complete_task` are library-only, and `get_task` reports that a
-  task is not automatically evaluated.
+- **Scenario:** The MCP server registers 14 tools (`claim_evidence`, `get_claim`,
+  `list_evidence`, `verify_filesystem`, `verify_git`, `verify_git_remote`, `probe_http`,
+  `begin_task`, `get_task`, `register_requirements`, `add_task_evidence`,
+  `evaluate_task`, `get_session_status`, `get_verification_report`). The full
+  begin → attach evidence → evaluate/complete → report workflow is available over stdio
+  without Claude Code (see STANDALONE MCP_INDEPENDENT_VALIDATION.md).
 - **Mitigation:** `get_task` returns `evaluated: false` (or equivalent note) and
   states that requirements are not evidence; engine/assessment schemas do not
   include task or policy fields; docs distinguish task tracking from verification.
-- **Residual:** The MCP workflow is manual: each requirement must be submitted as
-  a normal claim or evaluated through the CLI (`task evaluate`), which does not
-  persist a task completion unless `complete_task` is called from the library.
-  `begin_task` can fail if the project policy file is invalid. The example policy
-  is incompatible with the loader.
+- **Residual (v0.3):** `evaluate_task(complete=true)` is required to mark a task
+  completed; requirements without evidence refs rely on built-in validators or explicit
+  evidence attachment. `begin_task` fails visibly if project policy is invalid. Explicit
+  requirements override policy-derived requirements (documented limitation).
 - **Evidence:** `mcp/server.py` tool registrations; `mcp/server.py::get_task`;
   `tasks.py`; `policy.py`; `tests/integration/test_mcp_tools.py`.
 
@@ -346,7 +354,7 @@ Identifiers are stable for future reviews. Status is **mitigated**, **accepted**
 ### 5.5 MCP server (`mcp/server.py`)
 
 - stdio only; stdout reserved for protocol; diagnostics on stderr.
-- 12 fixed tools; no shell and no arbitrary file write. The only write outside
+- 14 fixed tools; no shell and no arbitrary file write. The only write outside
   the evidence store is the project task JSON file under the state directory.
 - `claim_evidence`/`get_claim`/`list_evidence` share the CLI engine and schema.
 - `verify_filesystem`/`verify_git` return validator observations without recording
@@ -422,7 +430,7 @@ Identifiers are stable for future reviews. Status is **mitigated**, **accepted**
    has not been executed here.
 8. **Partial task/policy wiring:** task tools store requirements and a policy
    fingerprint but do not gate completion; `tasks.py` evaluation is library-only;
-   the example policy is incompatible; plugin `userConfig` is partly inert.
+   (v0.3 note: example policy now parses; plugin `userConfig` was removed; these historic items are superseded by the release audit docs.)
 9. **No live Claude Code test or formal audit:** Claude Code was not installed in
    the development environment; no third-party security review or field study
    exists. One MCP integration test currently disagrees with the live
@@ -439,7 +447,7 @@ Identifiers are stable for future reviews. Status is **mitigated**, **accepted**
 - [ ] `.claude-plugin/plugin.json`, `hooks/hooks.json` and `.mcp.json` parse
 - [ ] `claude plugin validate` passes, or its failure and blocker are documented
 - [ ] `python -m verification_gate health` reports `ACTIVE`/`DISABLED` as expected
-- [ ] Benchmark runner still reports 32/32 (historical corpus)
+- [x] Benchmark runner reports 111/111 (synthetic corpus; 32-case historical segment included)
 - [ ] Package builds (`python -m build`) and installs in clean venvs
 - [ ] Schema files in `schemas/` match `verification-gate schema --check schemas/`
 - [ ] README, INTEGRATIONS, LIMITATIONS and CHANGELOG reflect the actual tree

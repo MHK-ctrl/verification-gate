@@ -769,7 +769,23 @@ def _handle_task_completed(
         return HookDecision()
 
     try:
-        evaluation = task_store.evaluate_task(task_id, VerificationEngine(store, root=root))
+        from ...policy import PolicyError, default_policy, load_policy
+
+        policy_file = root / "verification-gate.toml"
+        try:
+            effective_policy = load_policy(policy_file) if policy_file.is_file() else default_policy()
+        except PolicyError as exc:
+            return HookDecision(
+                output={
+                    "systemMessage": (
+                        f"[verification-gate] task {task_id}: project policy is invalid "
+                        f"({exc}); policy is not verified."
+                    )
+                }
+            )
+        evaluation = task_store.evaluate_task(
+            task_id, VerificationEngine(store, root=root), policy=effective_policy
+        )
     except TaskError as exc:
         return HookDecision(output={"systemMessage": f"[verification-gate] task {task_id}: {exc}"})
 

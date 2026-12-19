@@ -271,7 +271,13 @@ Task requirement mapping: `VERIFIED→satisfied`, `PARTIAL→incomplete`,
 - If a project `verification-gate.toml` exists, CLI/MCP/Python tasks load it so all
   surfaces compute the same fingerprint. Without a project policy file, CLI and MCP
   use the same shared `policy.default_policy()` (`project.name = "verification-gate"`),
-  so cross-surface evaluation with the default policy agrees. Editing the project
+  so cross-surface evaluation with the default policy agrees. Python callers using
+  `TaskStore.evaluate_task(..., policy=None)` skip fingerprint comparison and must pass a
+  policy to enforce it. **Explicit requirements override policy requirements:** if a task is
+  begun with explicit `requirements`, those define the task even when a policy file exists
+  (the fingerprint is still recorded); policy `required_claims` materialize only when
+  requirements are omitted. MCP `begin_task` now materializes policy task/requirements on
+  omission, matching CLI. Editing the project
   policy after task creation is detected as `policy_mismatch` by CLI `task evaluate`
   (it loads the project file automatically) and by MCP `evaluate_task`.
 - Requirement input: `{"claim_type": ..., "parameters": {...}}` is portable across
@@ -295,10 +301,10 @@ Task requirement mapping: `VERIFIED→satisfied`, `PARTIAL→incomplete`,
 
 Surface summary:
 
-| Operation | CLI (working tree; confirm `--help`) | Python `TaskStore` | MCP |
+| Operation | CLI (verified `--help` + tests) | Python `TaskStore` | MCP |
 |---|---|---|---|
 | Create task | `task begin TASK_ID [--requirements-json JSON \| --requirements-file PATH] [--policy PATH]` | `begin_task(task_id, requirements, policy_fingerprint)` | `begin_task(task_id, requirements?)` |
-| Add requirements | (new task or policy file; no separate CLI add command observed) | `register_requirements(task_id, requirements)` | `register_requirements(task_id, requirements)` |
+| Add requirements | `task begin` requirements flags or policy file; `task add-evidence` adds evidence refs | `register_requirements(task_id, requirements)` | `register_requirements(task_id, requirements)` |
 | Attach evidence | `task add-evidence TASK_ID EVIDENCE_REF [--requirement-id ID]` | `add_evidence_ref(task_id, evidence_ref, requirement_id=None)` | `add_task_evidence(task_id, evidence_ref, requirement_id?)` |
 | Evaluate | `task evaluate TASK_ID [--policy PATH]`; `task report TASK_ID [--format text\|json] [--policy PATH]` | `evaluate_task(task_id, engine, policy=None)` | `evaluate_task(task_id, complete?)` |
 | Complete | `task complete TASK_ID [--policy PATH]` | `complete_task(task_id, engine, policy=None)` | `evaluate_task(task_id, complete=true)` |
@@ -528,7 +534,7 @@ older than the freshness window / `max_evidence_age_seconds`) yields `STALE`.
 export VERIFICATION_GATE_STATE_DIR=/var/lib/vg
 cd /srv/app
 
-# 1. Create task (flags subject to final `verification-gate task begin --help`)
+# 1. Create task (flags verified with `verification-gate task begin --help`)
 verification-gate task begin fix-login \
   --requirements-json '[{"claim_type":"tests_passed","parameters":{"command":"pytest -q"}},
                         {"claim_type":"file_exists","parameters":{"path":"src/login.py"}}]'

@@ -62,3 +62,26 @@ claimed across reboots; wall-clock skew is a documented limitation.
    automatically applied as engine default; env or per-claim value must be used.
 4. `health` reads `VERIFICATION_GATE_MODE` but not the strict cap/freshness env values;
    it reports mode/store/plugin/MCP only.
+
+
+## v0.3 audit addendum (policy enforcement)
+
+- **Materialized task fields:** `TaskStore` converts only `required_claims` and
+  `required_test_commands` (plus `max_evidence_age_seconds`) into task requirements.
+  `required_branch`, `remote`, `protected_paths`, `environments`, `health_urls`,
+  `release_registries` are strictly validated metadata, not enforced task requirements in
+  0.3. `verification-gate policy check` now reports `materialized_task_fields` and
+  `not_materialized_in_0_3`, and `policy init`/`examples/policy` no longer include inactive
+  fields by default.
+- **Explicit requirements override policy requirements:** `task begin`/MCP `begin_task`
+  with explicit `requirements` define the task's requirements even when a policy file is
+  present; the policy fingerprint is still recorded (so later policy edits show
+  `policy_mismatch`), but policy `required_claims` are not merged into an explicit task.
+  When no explicit requirements are given, both CLI and MCP materialize policy
+  `task_requirements` (or `requirements`) if present. Do not let untrusted callers supply
+  weaker explicit requirements when policy enforcement is required.
+- **Hook TaskCompleted** now loads the project `verification-gate.toml` (or shared default
+  policy) and passes it to `evaluate_task`, so policy changes are detected there.
+- **Python API:** `TaskStore.evaluate_task(..., policy=None)` skips fingerprint comparison;
+  CLI and MCP always load the effective policy. Python callers must pass `policy` to enforce
+  the recorded fingerprint.

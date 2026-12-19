@@ -629,10 +629,10 @@ To remove the Python package, delete the virtual environment or uninstall it:
 
 ## 15. What this quickstart does not prove
 
-- It does not prove that Claude Code loads this manifest or these hooks. The CLI is
-  absent and no live session was run.
-- It does not prove that the manifest passes `claude plugin validate`; static checks
-  predict `Validation passed`, but that is not an observation.
+- It does not prove hooks fire in a live authenticated session; no authenticated session
+  was run. (Manifest validation/loading was verified separately with isolated CLI
+  2.1.353: `claude plugin validate . --strict` passed and `--plugin-dir` details listed
+  1 skill, 1 agent, 16 hooks, 1 MCP server.)
 - It does not prove that hooks fire once rather than twice under the real loader, or
   that real payload shapes, timing, and `Stop` continuation behavior match the
   fixtures.

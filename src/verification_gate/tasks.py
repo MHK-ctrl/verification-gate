@@ -320,7 +320,7 @@ class TaskStore:
         task_id = _validate_task_id(task_id)
         if not fingerprint_is_valid(policy_fingerprint):
             raise TaskError("policy_fingerprint must be 64 lowercase hex characters")
-        normalized = _coerce_requirements(requirements)
+        normalized = _merge_requirements([], _coerce_requirements(requirements))
         now = isoformat_z(self._now())
         with self._locked(task_id):
             if self._task_path(task_id).exists():
@@ -506,6 +506,12 @@ class TaskStore:
         self, task_id: str, engine: VerificationEngine, *, policy: Policy | None = None
     ) -> dict[str, Any]:
         """Mark a task completed only when every requirement is satisfied."""
+        task_id = _validate_task_id(task_id)
+        existing = self.get_task(task_id)
+        if existing is None:
+            raise TaskNotFoundError(f"task {task_id} does not exist")
+        if existing["status"] != "open":
+            raise TaskError(f"task {task_id} is already completed")
         evaluation = self.evaluate_task(task_id, engine, policy=policy)
         if evaluation["status"] != "complete":
             raise TaskNotCompleteError(

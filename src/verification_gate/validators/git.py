@@ -12,6 +12,7 @@ import ipaddress
 import os
 import re
 import secrets
+import socket
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -316,13 +317,18 @@ def _host_is_blocked(host: str) -> bool:
     """Block literal loopback/private/reserved addresses unless explicitly allowed."""
     if os.environ.get("VERIFICATION_GATE_ALLOW_PRIVATE") == "1":
         return False
-    lowered = host.strip().lower()
+    lowered = host.strip().lower().rstrip(".")
     if lowered in {"localhost", "localhost.localdomain"}:
         return True
     try:
         address = ipaddress.ip_address(lowered)
     except ValueError:
-        return False  # a DNS name is not resolved here; git provides the transport
+        # Accept legacy numeric IPv4 spellings (127.1, 2130706433, 0x7f.0.0.1) as
+        # literals without performing DNS resolution; otherwise treat as a hostname.
+        try:
+            address = ipaddress.IPv4Address(socket.inet_aton(lowered))
+        except OSError:
+            return False  # a DNS name is not resolved here; git provides the transport
     return not address.is_global or address.is_multicast
 
 

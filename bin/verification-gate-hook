@@ -26,10 +26,12 @@ if command -v verification-gate &> /dev/null; then
     exec verification-gate hook claude-code --event "${HOOK_EVENT}" "$@"
 fi
 
-# Fail-open if the package is installed as a module but not on PATH
-if command -v python3 &> /dev/null; then
+# Fail-open if the package is installed as a module on another Python, but only
+# after confirming the module is importable; otherwise exit 0 with a diagnostic
+# (hooks must never block a session because verification-gate is not installed).
+if command -v python3 &> /dev/null && python3 -c 'import verification_gate' &> /dev/null; then
     exec python3 -m verification_gate hook claude-code --event "${HOOK_EVENT}" "$@"
 fi
 
-echo "[verification-gate] ERROR: verification-gate command not found. Install the package first." >&2
+echo "[verification-gate] ERROR: verification-gate is not installed or not on PATH; failing open." >&2
 exit 0  # Fail-open: don't block the session

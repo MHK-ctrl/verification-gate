@@ -7,7 +7,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Pre-1.0 releases may change schema and API details; schema versions are explicit
 (`schema_version: "1.0"`).
 
-## [0.3.0] — Unreleased, branch `v0.3/claude-code-runtime-validation` (2026-12-19)
+## [0.3.0] — Unreleased release candidate (2026-12-19; audit branch `v0.3/final-release-readiness-audit`)
 
 Not published, not merged to `main`. Schema `1.0` unchanged.
 
@@ -193,5 +193,6 @@ First public source release. Not published to PyPI.
 - Evidence logs are not automatically pruned.
 - POSIX platforms only (uses `fcntl`).
 
+[0.3.0]: https://github.com/MHK-ctrl/verification-gate/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/MHK-ctrl/verification-gate/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/MHK-ctrl/verification-gate/releases/tag/v0.1.0

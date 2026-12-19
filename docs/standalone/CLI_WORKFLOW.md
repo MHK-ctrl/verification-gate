@@ -27,12 +27,19 @@ verification-gate policy check --path verification-gate.toml
 ```
 
 `policy init` refuses to overwrite an existing file unless `--force` is given. Invalid policy
-TOML/unknown keys exit `2` with an error on stderr.
+TOML/unknown keys exit `2` with an error on stderr. `policy check` also reports
+`materialized_task_fields` and `not_materialized_in_0_3`.
 
 ## B. Register a task
 
-Supply requirements as a JSON array (or use `--requirements-file`) or let `--policy` supply
-`[task_requirements]`/`[requirements]`:
+Supply requirements as a JSON array (or use `--requirements-file`) or omit them to let the
+project/`--policy` file supply `[task_requirements]`/`[requirements]` (only
+`required_claims`/`required_test_commands` + `max_evidence_age_seconds` materialize;
+`required_branch`, `remote`, `protected_paths`, `environments`, `health_urls`,
+`release_registries` are validated metadata not enforced by task evaluation in 0.3—
+`policy check` lists them under `not_materialized_in_0_3`). Explicit requirements replace
+policy-derived ones while the fingerprint is still recorded: do not let untrusted callers
+supply weaker explicit requirements when a policy is mandatory.
 
 ```bash
 cat > reqs.json <<'EOF'
@@ -98,7 +105,9 @@ verification-gate task add-evidence file-task ev_... \
 ```
 
 The evidence id must already exist in the project's signed store; unknown ids exit `2`.
-Attaching evidence never changes evidence content and cannot set a status.
+Attaching evidence never changes evidence content and cannot set a status. Evidence is
+project-scoped: any existing id can be linked to any open task by explicit ref; isolation
+comes from distinct command/registry parameters, not task ownership of evidence.
 
 ## D. Evaluate, complete, and report
 
@@ -148,8 +157,10 @@ verification-gate evidence --verify --root ... --state-dir ...
 ```
 
 `evidence --verify` checks the signed evidence and assessment chains plus head checkpoints.
-Exit `0` with `{"ok": true, ...}`; corruption/truncation/tamper gives exit `1`, `"ok": false`
-and concrete `errors`, and the engine refuses to trust that store / append to it.
+Exit `0` with `{"ok": true, ...}`; corruption, suffix truncation with head intact, a missing
+head for a non-empty log, tamper, or missing key gives exit `1`, `"ok": false` and concrete
+`errors`, and the engine refuses to trust that store / append to it. A same-user attacker
+who consistently rewrites/removes both log and head is outside local detection (SEC-01/SEC-04).
 
 ## F. Status meanings and exit codes
 
