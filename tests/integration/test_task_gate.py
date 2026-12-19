@@ -10,9 +10,10 @@ import pytest
 
 from verification_gate.evidence import EvidenceStore
 from verification_gate.integrations.claude_code.adapter import run_hook
+from verification_gate.policy import default_policy, policy_fingerprint
 from verification_gate.tasks import TaskStore
 
-HEX = "0" * 64
+HEX = policy_fingerprint(default_policy())
 
 
 @pytest.fixture()

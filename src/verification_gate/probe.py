@@ -67,6 +67,35 @@ _USER_AGENT = f"verification-gate/{ENGINE_VERSION}"
 _COMPLETION_VALUES = ("completed", "timed_out", "failed")
 _HEADER_TOKEN_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$")
 
+# Well-known system CA bundle locations, tried only when the default SSL
+# context loads zero certificates (e.g. python.org macOS builds whose OpenSSL
+# default path is an empty directory). Verification stays fully enabled; these
+# are read-only fallbacks, never a way to disable certificate checking.
+_SYSTEM_CA_BUNDLES = (
+    "/etc/ssl/cert.pem",  # macOS / LibreSSL
+    "/private/etc/ssl/cert.pem",  # macOS resolved path
+    "/etc/ssl/certs/ca-certificates.crt",  # Debian/Ubuntu
+    "/etc/pki/tls/cert.pem",  # RHEL/Fedora
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",  # RHEL/CentOS ca-trust
+    "/etc/ssl/ca-bundle.pem",  # openSUSE
+)
+
+
+def _default_ssl_context() -> ssl.SSLContext:
+    context = ssl.create_default_context()
+    if context.get_ca_certs():
+        return context
+    for candidate in _SYSTEM_CA_BUNDLES:
+        if not os.path.isfile(candidate):
+            continue
+        try:
+            fallback = ssl.create_default_context(cafile=candidate)
+        except (OSError, ssl.SSLError):
+            continue
+        if fallback.get_ca_certs():
+            return fallback
+    return context
+
 
 class ProbeInputError(ValueError):
     """Raised when probe input (URL, timeout, session id) is invalid."""
@@ -346,7 +375,7 @@ def _connect(target: _Target, timeout: float) -> socket.socket:
         try:
             sock.connect(sockaddr)
             if target.scheme == "https":
-                context = ssl.create_default_context()
+                context = _default_ssl_context()
                 sock = context.wrap_socket(sock, server_hostname=target.host)
             return sock
         except Exception as exc:

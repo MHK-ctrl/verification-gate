@@ -212,12 +212,12 @@ def probe_server() -> Iterator[SimpleNamespace]:
 def test_version_and_usage(workspace: SimpleNamespace) -> None:
     proc = run_cli("version", cwd=workspace.tmp, state_dir=workspace.state)
     assert proc.returncode == 0
-    assert proc.stdout.decode("utf-8") == "verification-gate 0.2.0 (engine 0.2.0, schema 1.0)\n"
+    assert proc.stdout.decode("utf-8") == "verification-gate 0.3.0 (engine 0.3.0, schema 1.0)\n"
     assert proc.stderr == b""
 
     proc = run_cli("--version", cwd=workspace.tmp, state_dir=workspace.state)
     assert proc.returncode == 0
-    assert "verification-gate 0.2.0" in proc.stdout.decode("utf-8")
+    assert "verification-gate 0.3.0" in proc.stdout.decode("utf-8")
 
     proc = run_cli(cwd=workspace.tmp, state_dir=workspace.state)
     assert proc.returncode == 2
@@ -977,7 +977,7 @@ def test_benchmark_json_report_and_output_flag(workspace: SimpleNamespace) -> No
     )
     assert proc.returncode == 0, proc.stderr.decode("utf-8", errors="replace")[-2000:]
     report = json.loads(proc.stdout)
-    assert report["engine_version"] == "0.2.0"
+    assert report["engine_version"] == "0.3.0"
     assert report["counts"]["total"] > 0
     assert report["counts"]["failed"] == 0
     assert report["counts"]["passed"] == report["counts"]["total"]

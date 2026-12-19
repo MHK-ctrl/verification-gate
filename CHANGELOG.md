@@ -7,6 +7,47 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Pre-1.0 releases may change schema and API details; schema versions are explicit
 (`schema_version: "1.0"`).
 
+## [0.3.0] — Unreleased release candidate (2026-12-19; audit branch `v0.3/final-release-readiness-audit`)
+
+Not published, not merged to `main`. Schema `1.0` unchanged.
+
+### Added
+
+- Standalone-first workflow without Claude Code: CLI `task begin`, `task add-evidence`,
+  `task complete`, `task report` (`--format text|json`), and `evidence --verify`.
+- MCP tools `add_task_evidence` and `evaluate_task` (12 → 14 tools), enabling a complete
+  begin → attach evidence → evaluate/complete workflow over stdio.
+- `tests/standalone/`: 12 end-to-end scenario/CLI tests (scenarios 1–10 + CLI workflow + policy-change
+  detection) and 2 real-stdio MCP workflow tests; `docs/standalone/` quickstart, CLI workflow, architecture,
+  integration contract, e2e/MCP/final test reports, security review and baseline.
+- README/INTEGRATIONS repositioned: standalone CLI/Python/MCP primary, Claude Code plugin
+  optional. Example policy verified to parse with the strict loader.
+- Plugin icon (`.claude-plugin/icon.png`); `claude plugin validate . --strict` passes with
+  Claude Code CLI 2.1.353 and `--plugin-dir` loads 1 skill, 1 agent, 16 hooks, 1 MCP server.
+- `VERIFICATION_GATE_MAX_EVIDENCE_AGE_SECONDS` default-freshness override (claim value wins).
+- `VERIFICATION_GATE_STRICT_BLOCK_LIMIT` (1..10, default 3) for Stop/SubagentStop/TaskCompleted.
+- TLS system-CA fallback for Python builds with an empty default trust store (probe + release).
+- v0.3 validation reports under `docs/v0.3/` including live endpoint checks, performance,
+  policy truth table, storage/security review, and compatibility matrix.
+
+### Changed
+
+- Removed non-functional plugin `userConfig` and `${user_config.stateDir}` MCP env reference;
+  configuration is environment-based and shared by hooks and MCP.
+- Documentation updated for env settings, plugin validation results, and v0.3 reports.
+
+### Fixed
+
+- `http_endpoint_ok` requires `parameters.url`; suffix-truncation head checkpoint; embedded
+  exit-code parsing in PostToolUse (these landed in the 0.2.x line and are retained).
+
+### Known limitations
+
+- No authenticated Claude Code session; live hook firing/strict blocking not demonstrated.
+- Key rotation, log segmentation/retention not implemented.
+- `[verification] mode` in `verification-gate.toml` is not read by hooks.
+- 111-case benchmark remains synthetic.
+
 ## [0.2.0] — Unreleased (2026-12-18)
 
 Not published. `pyproject.toml`, `models.ENGINE_VERSION` and the generated
@@ -152,5 +193,6 @@ First public source release. Not published to PyPI.
 - Evidence logs are not automatically pruned.
 - POSIX platforms only (uses `fcntl`).
 
+[0.3.0]: https://github.com/MHK-ctrl/verification-gate/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/MHK-ctrl/verification-gate/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/MHK-ctrl/verification-gate/releases/tag/v0.1.0

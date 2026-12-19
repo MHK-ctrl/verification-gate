@@ -163,6 +163,18 @@ class Policy:
         }
 
 
+def default_policy(project_name: str = "verification-gate") -> Policy:
+    """Shared empty advisory policy used when a project has no verification-gate.toml."""
+    return Policy(
+        schema_version=POLICY_SCHEMA_VERSION,
+        project_name=project_name,
+        project_root=".",
+        mode="advisory",
+        requirements=RequirementSet(),
+        task_requirements=RequirementSet(),
+    )
+
+
 def policy_fingerprint(policy: Policy) -> str:
     """SHA-256 of the canonical JSON rendering of ``policy`` (64 lowercase hex)."""
     return hashlib.sha256(canonical_json(policy.to_dict()).encode("utf-8")).hexdigest()

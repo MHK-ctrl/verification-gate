@@ -18,7 +18,7 @@ Goals:
   evidence was used, what was ignored and why, and which observations contradicted
   the claim.
 - **Bounded and local.** Small dependency surface (`jsonschema`; optional `mcp`),
-  no network access from the core or validators, explicit size/time limits, local
+  no network access from the core engine; optional explicit probes (HTTP, release registry, opt-in live git remote) are bounded; explicit size/time limits, local
   per-project state.
 
 Non-goals: being a sandbox, linter, security scanner, proof assistant, model
@@ -45,7 +45,7 @@ src/verification_gate/
 ├── integrations/claude_code/
 │   ├── adapter.py         Claude Code hooks: 16 lifecycle events; warn/block Stop + TaskCompleted
 │   └── parsing.py         Bash/test-output parsing and command classification
-├── mcp/server.py          MCP stdio server: 12 claim, validator, probe, task and status tools
+├── mcp/server.py          MCP stdio server: 14 claim, validator, probe, task and status tools
 ├── probe.py               CLI/MCP HTTP probe: SSRF policy, DNS pinning, redirect/size bounds
 └── cli.py                 argparse CLI incl. validate, claim, inspect, evidence, probe, hook, mcp,
                            schema, benchmark, health, plugin, policy, task, version
@@ -78,7 +78,7 @@ Outside the package:
               │                                                   │ append / read
    ┌──────────▼──────────┐   claim_evidence / get_claim   ┌───────┴──────────────┐
    │ MCP client (agent)  │───────────────────────────────▶│ MCP server (stdio)   │
-   │                     │◀───────────────────────────────│ 3 tools, no shell/fs │
+   │                     │◀───────────────────────────────│ 14 tools, no shell/fs │
    └─────────────────────┘   assessments                └───────┬──────────────┘
                                                                  │ same engine API
    ┌─────────────────────┐   claim / inspect / probe      ┌───────▼──────────────┐
@@ -230,18 +230,19 @@ Official hook behavior (see `RESEARCH.md`) drives the integration shape:
 ### 6.2 MCP server
 
 `verification-gate mcp` runs a stdio MCP server using the official Python SDK
-(`mcp` 2.x, `MCPServer`). Twelve tools are exposed, all through the same engine and
+(`mcp` 2.x, `MCPServer`). Fourteen tools are exposed, all through the same engine and
 validators:
 
 - `claim_evidence`, `get_claim`, `list_evidence` — the original claim interface.
 - `verify_filesystem`, `verify_git`, `verify_git_remote` — read-only validator calls.
 - `probe_http` — one GET with the same SSRF/DNS/credential/size policy as the CLI.
-- `begin_task`, `get_task`, `register_requirements` — task requirements (not evidence).
+- `begin_task`, `get_task`, `register_requirements`, `add_task_evidence`, `evaluate_task` — standalone task workflow; requirements and evidence are separate.
 - `get_session_status`, `get_verification_report` — assessment/evidence summaries.
 
-There is no shell or arbitrary file-write tool. `probe_http` is the only
-network-capable tool; it denies private/loopback targets unless
-`VERIFICATION_GATE_ALLOW_PRIVATE=1` and never stores a response body. Standard
+There is no shell or arbitrary file-write tool. `probe_http` is network-capable
+(denies private/loopback targets unless `VERIFICATION_GATE_ALLOW_PRIVATE=1` and never
+stores a response body); `verify_git_remote` runs a read-only live `git ls-remote`.
+Both are read-only/observation tools; engine claim evaluation gates live git mode by env. Standard
 output is reserved for the MCP protocol; diagnostics go to stderr. All tools share
 the same project namespace and engine as hooks and CLI.
 
@@ -252,10 +253,9 @@ listing, `probe http`, hook entry point, MCP entry point, benchmark, and schema
 output. Exit codes: `0` success/verified, `1` negative result or not found, `2`
 usage/invalid input, `3` internal/store error.
 
-`probe http` is deliberately CLI-only (not an MCP tool) because it performs a
-network request. It allows only http/https URLs, rejects embedded credentials,
-does not follow redirects, bounds time and response size (4 MiB), never stores
-the body, and records a completed or failed observation as evidence. If a URL is
+`probe http` exists in both CLI and MCP; both use the same network policy: http/https
+only, no embedded credentials, no redirects by default, bounded time/response size,
+body never stored, and a completed/failed observation recorded as evidence. If a URL is
 attacker-influenced, the probe can be used for blind SSRF against hosts reachable
 from the user's machine; treat invoking it on untrusted URLs as a user decision.
 See `THREAT_MODEL.md`.
@@ -281,7 +281,7 @@ See `THREAT_MODEL.md`.
   the same lock to avoid observing partial appends. The implementation is intended
   for local single-user contention (hooks, CLI, MCP server).
 - Schema validators are cached per process. Payloads are bounded before parsing.
-- The core performs no network I/O; git validators use short timeouts (5 s);
+- The core engine performs no network I/O; optional release probe/live git remote are bounded and explicit; git validators use short timeouts (5 s);
   file hashing caps files at 512 MiB and streams in 1 MiB chunks.
 
 ## 9. Extension points

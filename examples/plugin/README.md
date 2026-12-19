@@ -97,10 +97,10 @@ claude plugin validate /absolute/path/to/verification-gate
 claude plugin validate /absolute/path/to/verification-gate --strict
 ```
 
-Static inspection now passes: `userConfig` uses `options`, `type: "number"`, and
-`min`/`max`; the duplicate top-level `hooks` key is gone; 16 events are configured
-and all 16 are implemented. Validation is expected to pass. It was **not** observed
-because `claude` is not installed in this environment.
+v0.3 removed `userConfig` and the `${user_config.stateDir}` MCP env reference entirely
+(hooks could not consume them). With Claude Code CLI 2.1.353, `claude plugin validate
+. --strict` **passes** and `--plugin-dir` loading lists 1 skill, 1 agent, 16 hooks, and
+1 MCP server. No authenticated session was run.
 
 ### Use the environment for strict mode
 
@@ -112,17 +112,15 @@ export VERIFICATION_GATE_MODE=strict
 claude --plugin-dir /absolute/path/to/verification-gate
 ```
 
-The manifest's `mode` user option is valid but not connected: the hook script does
-not map `CLAUDE_PLUGIN_OPTION_MODE` to `VERIFICATION_GATE_MODE`. `/plugin configure`
-alone does not change enforcement. `strictBlockLimit` and
-`evidenceFreshnessMinutes` are also valid but not read; the block cap remains 3.
+The supported settings are environment variables: `VERIFICATION_GATE_MODE`,
+`VERIFICATION_GATE_STRICT_BLOCK_LIMIT` (1..10, default 3),
+`VERIFICATION_GATE_MAX_EVIDENCE_AGE_SECONDS`, and `VERIFICATION_GATE_STATE_DIR`.
 
 ### MCP state and hook state can diverge
 
-`stateDir` is passed only to the MCP server via
-`VERIFICATION_GATE_STATE_DIR=${user_config.stateDir}`. Hooks read
-`VERIFICATION_GATE_STATE_DIR` from their own environment. Export the same path before
-launching if you set a custom directory; otherwise leave `stateDir` unset.
+Both hooks and the MCP server read `VERIFICATION_GATE_STATE_DIR` from their inherited
+environment. Export the same path before launching if you use a custom directory;
+otherwise the default state directory is shared.
 
 ### The MCP server exposes twelve tools
 

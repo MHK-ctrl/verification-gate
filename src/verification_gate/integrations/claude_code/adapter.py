@@ -172,6 +172,21 @@ SUPPORTED_EVENTS = frozenset({
 MAX_STDIN_BYTES = 2 * 1024 * 1024
 MAX_COMMAND_CHARS = 2000
 DEFAULT_STOP_BLOCK_CAP = 3
+STRICT_BLOCK_ENV = "VERIFICATION_GATE_STRICT_BLOCK_LIMIT"
+
+
+def _strict_block_limit() -> int:
+    """Consecutive block cap: env override clamped to 1..10, else 3."""
+    raw = os.environ.get(STRICT_BLOCK_ENV)
+    if raw is None:
+        return DEFAULT_STOP_BLOCK_CAP
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return DEFAULT_STOP_BLOCK_CAP
+    if 1 <= value <= 10:
+        return value
+    return DEFAULT_STOP_BLOCK_CAP
 
 ORIGIN_POST_TOOL_USE = "hook:claude-code.post-tool-use"
 ORIGIN_POST_TOOL_USE_FAILURE = "hook:claude-code.post-tool-use-failure"
@@ -754,7 +769,23 @@ def _handle_task_completed(
         return HookDecision()
 
     try:
-        evaluation = task_store.evaluate_task(task_id, VerificationEngine(store, root=root))
+        from ...policy import PolicyError, default_policy, load_policy
+
+        policy_file = root / "verification-gate.toml"
+        try:
+            effective_policy = load_policy(policy_file) if policy_file.is_file() else default_policy()
+        except PolicyError as exc:
+            return HookDecision(
+                output={
+                    "systemMessage": (
+                        f"[verification-gate] task {task_id}: project policy is invalid "
+                        f"({exc}); policy is not verified."
+                    )
+                }
+            )
+        evaluation = task_store.evaluate_task(
+            task_id, VerificationEngine(store, root=root), policy=effective_policy
+        )
     except TaskError as exc:
         return HookDecision(output={"systemMessage": f"[verification-gate] task {task_id}: {exc}"})
 
@@ -780,7 +811,8 @@ def _handle_task_completed(
         )
 
     key = _cap_key(EVENT_TASK_COMPLETED, session_id, agent_id)
-    count, cap_reached = _bump_stop_count(store, key, DEFAULT_STOP_BLOCK_CAP)
+    cap = _strict_block_limit()
+    count, cap_reached = _bump_stop_count(store, key, cap)
     if cap_reached:
         return HookDecision(
             output={
@@ -796,7 +828,7 @@ def _handle_task_completed(
             "reason": (
                 f"[verification-gate] strict: task {task_id} cannot complete while its "
                 f"registered requirements are unsatisfied: {detail}. Record the required "
-                f"evidence, then complete the task. (block {count} of {DEFAULT_STOP_BLOCK_CAP})"
+                f"evidence, then complete the task. (block {count} of {cap})"
             ),
         }
     )
@@ -968,15 +1000,16 @@ def _handle_stop(
         return HookDecision(output={"systemMessage": _advisory_message(event, lines)})
 
     # strict: block while under the consecutive-block cap, then allow with a warning.
-    count, cap_reached = _bump_stop_count(store, key, DEFAULT_STOP_BLOCK_CAP)
+    cap = _strict_block_limit()
+    count, cap_reached = _bump_stop_count(store, key, cap)
     if cap_reached:
         return HookDecision(
-            output={"systemMessage": _strict_cap_message(event, lines, DEFAULT_STOP_BLOCK_CAP)}
+            output={"systemMessage": _strict_cap_message(event, lines, cap)}
         )
     return HookDecision(
         output={
             "decision": "block",
-            "reason": _strict_block_reason(event, lines, count, DEFAULT_STOP_BLOCK_CAP),
+            "reason": _strict_block_reason(event, lines, count, cap),
         }
     )
 

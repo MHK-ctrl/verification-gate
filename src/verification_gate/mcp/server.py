@@ -56,7 +56,7 @@ from ..policy import (
     ClaimRequirement,
     Policy,
     PolicyError,
-    RequirementSet,
+    default_policy,
     load_policy,
     policy_fingerprint,
     validate_claim_parameters,
@@ -98,14 +98,7 @@ _REQUIREMENT_FORBIDDEN_FIELDS = frozenset(
 
 # Effective policy when the project has no ``verification-gate.toml``. The task
 # store records a policy fingerprint, so the source is reported to the caller.
-_DEFAULT_POLICY = Policy(
-    schema_version="1.0",
-    project_name="verification-gate-mcp",
-    project_root=".",
-    mode="advisory",
-    requirements=RequirementSet(),
-    task_requirements=RequirementSet(),
-)
+_DEFAULT_POLICY = default_policy()
 
 INSTRUCTIONS = (
     "verification-gate is an evidence contract for completion claims. The engine, not the "
@@ -239,6 +232,22 @@ _REGISTER_REQUIREMENTS_DESCRIPTION = (
     "updated task record and the requirement ids that were added."
 )
 
+_ADD_TASK_EVIDENCE_DESCRIPTION = (
+    "Attach an already-recorded evidence id (ev_...) to a task, optionally scoped to one "
+    "requirement_id. The evidence id must exist in the project's signed store; this never "
+    "creates or edits evidence and never marks anything verified. Returns the updated task "
+    "record and the evidence_ref."
+)
+
+_EVALUATE_TASK_DESCRIPTION = (
+    "Evaluate a stored task's requirements with the real verification engine (same engine as "
+    "claim_evidence). Returns per-requirement statuses, assessment statuses, claim ids and "
+    "reasons, plus overall status complete|incomplete|policy_mismatch. Requirements with no "
+    "evidence refs still use built-in read-only validators where the claim type supports "
+    "them (filesystem/git). With complete=true, marks the task completed only when every "
+    "requirement is satisfied; otherwise completed is false and the evaluation explains why."
+)
+
 _GET_SESSION_STATUS_DESCRIPTION = (
     "Summarise stored assessments as counts of VERIFIED, PARTIAL, UNVERIFIED, CONTRADICTED "
     "and STALE, plus assessments_total, allowed_to_claim and the five most recent assessment "
@@ -340,6 +349,16 @@ def _effective_policy(root: Path) -> tuple[Policy, str]:
         return load_policy(path), "file"
     except PolicyError as exc:
         raise ToolError(f"project policy is invalid: {_short(str(exc))}") from None
+
+
+_EVIDENCE_REF_RE = re.compile(r"^ev_[0-9a-f]{16,64}$")
+_REQUIREMENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _validate_evidence_ref(value: Any, *, field: str = "evidence_ref") -> str:
+    if not isinstance(value, str) or not _EVIDENCE_REF_RE.fullmatch(value):
+        raise ToolError(f"invalid {field}: expected ev_ followed by 16-64 lowercase hex characters")
+    return value
 
 
 def _validate_task_id(value: Any) -> str:
@@ -668,7 +687,8 @@ def create_server(
             open_world_hint=False,
         ),
     )
-    def claim_evidence(submission: dict[str, Any]) -> dict[str, Any]:
+    def claim_evidence(ctx: Context, submission: dict[str, Any]) -> dict[str, Any]:
+        _reject_unknown(ctx, frozenset({"submission"}))
         if not isinstance(submission, dict):
             raise ToolError("invalid claim submission: submission must be a JSON object")
         try:
@@ -700,7 +720,8 @@ def create_server(
             open_world_hint=False,
         ),
     )
-    def get_claim(claim_id: str) -> dict[str, Any]:
+    def get_claim(ctx: Context, claim_id: str) -> dict[str, Any]:
+        _reject_unknown(ctx, frozenset({"claim_id"}))
         if not isinstance(claim_id, str) or not _CLAIM_ID_RE.fullmatch(claim_id):
             raise ToolError(
                 "invalid claim_id: expected claim_ followed by 16-32 lowercase hex characters"
@@ -724,7 +745,10 @@ def create_server(
             open_world_hint=False,
         ),
     )
-    def list_evidence(limit: int = 20, session_id: str | None = None) -> dict[str, Any]:
+    def list_evidence(
+        ctx: Context, limit: int = 20, session_id: str | None = None
+    ) -> dict[str, Any]:
+        _reject_unknown(ctx, frozenset({"limit", "session_id"}))
         if isinstance(limit, bool) or not isinstance(limit, int):
             raise ToolError("invalid limit: expected an integer")
         bounded_limit = max(1, min(limit, 100))
@@ -799,11 +823,11 @@ def create_server(
         name="verify_git_remote",
         description=_VERIFY_GIT_REMOTE_DESCRIPTION,
         annotations=ToolAnnotations(
-            title="Check remote git state (unsupported)",
+            title="Check live remote git state (read-only)",
             read_only_hint=True,
             destructive_hint=False,
             idempotent_hint=True,
-            open_world_hint=False,
+            open_world_hint=True,
         ),
     )
     def verify_git_remote(
@@ -937,8 +961,16 @@ def create_server(
         _validate_task_id(task_id)
         if requirements is not None and not isinstance(requirements, list):
             raise ToolError("invalid requirements: expected a list of requirement objects")
-        required = _coerce_claim_requirements(requirements)
         policy, policy_source = _effective_policy(engine.root)
+        if requirements is None:
+            # Match CLI: with no explicit requirements, materialize the project policy's
+            # task requirements (or requirements) when present.
+            policy_set = policy.task_requirements
+            if not policy_set.as_claim_requirements():
+                policy_set = policy.requirements
+            required: Any = policy_set if policy_set.as_claim_requirements() else []
+        else:
+            required = _coerce_claim_requirements(requirements)
         try:
             record = task_store.begin_task(task_id, required, policy_fingerprint(policy))
         except TaskExistsError:
@@ -1032,6 +1064,104 @@ def create_server(
             "task": updated,
             "added": added,
             "requirement_count": len(updated["requirements"]),
+        }
+
+    @server.tool(
+        name="add_task_evidence",
+        description=_ADD_TASK_EVIDENCE_DESCRIPTION,
+        annotations=ToolAnnotations(
+            title="Attach recorded evidence to a task",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+    )
+    def add_task_evidence(
+        ctx: Context,
+        task_id: str,
+        evidence_ref: str,
+        requirement_id: str | None = None,
+    ) -> dict[str, Any]:
+        _reject_unknown(ctx, frozenset({"task_id", "evidence_ref", "requirement_id"}))
+        _validate_task_id(task_id)
+        evidence_ref = _validate_evidence_ref(evidence_ref)
+        if requirement_id is not None and (
+            not isinstance(requirement_id, str) or not _REQUIREMENT_ID_RE.fullmatch(requirement_id)
+        ):
+            raise ToolError(
+                "invalid requirement_id: expected 1-64 characters of letters, digits, "
+                "'.', '_' or '-'"
+            )
+        if engine.store.get(evidence_ref) is None:
+            raise ToolError("evidence not found in this project store")
+        try:
+            updated = task_store.add_evidence_ref(task_id, evidence_ref, requirement_id)
+        except TaskError as exc:
+            raise ToolError(f"invalid task evidence: {_short(str(exc))}") from None
+        return {
+            "tool": "add_task_evidence",
+            "task": updated,
+            "evidence_ref": evidence_ref,
+            "requirement_id": requirement_id,
+            "recorded": False,
+            "note": "The evidence was recorded earlier; this links it to the task.",
+        }
+
+    @server.tool(
+        name="evaluate_task",
+        description=_EVALUATE_TASK_DESCRIPTION,
+        annotations=ToolAnnotations(
+            title="Evaluate a task with the verification engine",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    def evaluate_task(
+        ctx: Context,
+        task_id: str,
+        complete: bool = False,
+    ) -> dict[str, Any]:
+        _reject_unknown(ctx, frozenset({"task_id", "complete"}))
+        raw_args = _raw_arguments(ctx)
+        if "complete" in raw_args and not isinstance(raw_args["complete"], bool):
+            raise ToolError("invalid complete: expected a boolean (true/false)")
+        if "task_id" in raw_args and not isinstance(raw_args["task_id"], str):
+            raise ToolError("invalid task_id: expected a string")
+        _validate_task_id(task_id)
+        if not isinstance(complete, bool):
+            raise ToolError("invalid complete: expected a boolean")
+        try:
+            record = task_store.get_task(task_id)
+        except TaskError as exc:
+            raise _internal_error("evaluate_task", exc) from None
+        if record is None:
+            raise ToolError("task not found")
+        try:
+            policy, policy_source = _effective_policy(engine.root)
+        except ToolError as exc:
+            raise ToolError(str(exc)) from None
+        try:
+            evaluation = task_store.evaluate_task(task_id, engine, policy=policy)
+        except TaskError as exc:
+            raise _internal_error("evaluate_task", exc) from None
+        completed = False
+        if complete and evaluation.get("status") == "complete":
+            try:
+                evaluation = task_store.complete_task(task_id, engine, policy=policy)
+                completed = True
+            except TaskError as exc:
+                raise ToolError(f"task could not be completed: {_short(str(exc))}") from None
+        return {
+            "tool": "evaluate_task",
+            "task_id": task_id,
+            "complete_requested": complete,
+            "completed": completed,
+            "status": evaluation.get("status"),
+            "policy_source": policy_source,
+            "evaluation": evaluation,
         }
 
     @server.tool(

@@ -42,7 +42,7 @@ def test_health_reports_active_and_plugin(tmp_path: Path) -> None:
     proc = _run(project, tmp_path / "state")
     assert proc.returncode == 0, proc.stderr
     report = json.loads(proc.stdout)
-    assert report["engine_version"] == "0.2.0"
+    assert report["engine_version"] == "0.3.0"
     assert report["enforcement"] == "ACTIVE"
     assert report["plugin"]["manifest"] is True
     assert report["lock_backend"] in {"fcntl", "msvcrt", "none"}
@@ -82,7 +82,7 @@ def test_plugin_path_and_manifest_are_available(tmp_path: Path) -> None:
     assert show.returncode == 0, show.stderr
     manifest = json.loads(show.stdout)
     assert manifest["name"] == "verification-gate"
-    assert manifest["version"] == "0.2.0"
+    assert manifest["version"] == "0.3.0"
 
 
 def test_schema_check_reports_ok(tmp_path: Path) -> None:

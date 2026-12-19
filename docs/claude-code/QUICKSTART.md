@@ -9,10 +9,10 @@ this repository (`plugin.json`, `hooks/hooks.json`, `bin/verification-gate-hook`
 > **Read this first.** The `claude` CLI is **not installed** in the environment where
 > this guide was written, so no claim here is a live Claude Code test. The Python
 > gate, hook adapter, and MCP server were exercised directly with documented hook
-> payloads. The manifest now uses the official strict `userConfig` fields and no
-> longer duplicates the default hooks file, but `claude plugin validate` was still not
-> run. See `docs/claude-code/LIVE_TEST_REPORT.md` for exactly what is and is not
-> verified, including the remaining unverified live behaviors.
+> payloads. v0.3 removed manifest `userConfig`, passes `claude plugin validate . --strict`
+> with CLI 2.1.353, and loads via `--plugin-dir` (verified on this machine); no
+> authenticated live session was run. See `docs/v0.3/REAL_RUNTIME_TEST_REPORT.md` and
+> `docs/claude-code/LIVE_TEST_REPORT.md` for what remains unverified.
 
 ---
 
@@ -20,7 +20,7 @@ this repository (`plugin.json`, `hooks/hooks.json`, `bin/verification-gate-hook`
 
 | Component | File | What it does |
 |---|---|---|
-| Manifest | `.claude-plugin/plugin.json` | Declares name `verification-gate`, version `0.2.0`, one skill, three commands, one agent, an inline MCP server, and `userConfig`. It no longer declares `hooks`; the default `hooks/hooks.json` is loaded once. |
+| Manifest | `.claude-plugin/plugin.json` | Declares name `verification-gate`, version `0.3.0`, one skill, three commands, one agent, an inline MCP server, and an icon. No `userConfig` and no duplicate `hooks` key; the default `hooks/hooks.json` is loaded once. |
 | Hooks | `hooks/hooks.json` | 16 configured events, all implemented. Runs `${CLAUDE_PLUGIN_ROOT}/bin/verification-gate-hook <event>`. |
 | Hook entry point | `bin/verification-gate-hook` | Resolves the plugin root, finds `verification-gate` on `PATH` or under `.venv/bin`, then execs `verification-gate hook claude-code --event <event>`. |
 | Skill | `skills/verification-gate/SKILL.md` | Teaches the agent when and how to submit claims. |
@@ -28,7 +28,7 @@ this repository (`plugin.json`, `hooks/hooks.json`, `bin/verification-gate-hook`
 | Agent | `agents/evidence-reviewer.md` | Independent evidence reviewer subagent. |
 | MCP config | `.mcp.json` and the manifest's `mcpServers` | The same stdio server, keyed `verification-gate`. |
 
-The package and the plugin manifest both report `0.2.0` in this revision. Check with
+The package and the plugin manifest both report `0.3.0` in this revision. Check with
 `verification-gate version`; the engine and schema versions are printed separately.
 
 ### MCP tools that actually exist
@@ -102,7 +102,7 @@ Verify the install:
 Expected output in this checkout:
 
 ```text
-verification-gate 0.2.0 (engine 0.2.0, schema 1.0)
+verification-gate 0.3.0 (engine 0.3.0, schema 1.0)
 ```
 
 Verify the MCP dependency is importable:
@@ -149,14 +149,13 @@ claude plugin validate /absolute/path/to/verification-gate
 claude plugin validate /absolute/path/to/verification-gate --strict
 ```
 
-**Manifest status:** the manifest now matches the official strict `userConfig` schema
-(`options`, `type: "number"`, `min`/`max`) and no longer declares a duplicate
-top-level `hooks` key. Static checks pass; `claude plugin validate` is expected to
-print `Validation passed` (or `with warnings`). That is still an expectation, not an
-observation: the CLI is absent. Remaining unverified items are hooks firing exactly
-once, real payload shapes, and real `Stop` enforcement; see
-`docs/claude-code/LIVE_TEST_REPORT.md` §4. If validation does fail, use the
-project-local hook configuration in §6 instead; it exercises the same adapter.
+**Manifest status (v0.3):** `userConfig` and the `${user_config.stateDir}` MCP env
+reference were removed because hooks could not consume them and the loader rejected the
+unresolved reference. The manifest no longer declares a duplicate `hooks` key. With the
+isolated Claude Code CLI 2.1.353, `claude plugin validate . --strict` **passes** and
+`claude --plugin-dir <repo> plugin details verification-gate` **loads** the plugin
+(1 skill, 1 agent, 16 hooks, 1 MCP server). No authenticated session was run; live hook
+firing and Stop enforcement remain unverified (see `docs/v0.3/REAL_RUNTIME_TEST_REPORT.md`).
 
 ---
 
@@ -172,10 +171,7 @@ in `.mcp.json`:
       "type": "stdio",
       "command": "verification-gate",
       "args": ["mcp"],
-      "alwaysLoad": true,
-      "env": {
-        "VERIFICATION_GATE_STATE_DIR": "${user_config.stateDir}"
-      }
+      "alwaysLoad": true
     }
   }
 }
@@ -194,15 +190,13 @@ Check it inside a session:
 
 1. `verification-gate` is not on `PATH` (activate the venv or export `.venv/bin`).
 2. The `mcp` extra is missing (`pip install -e '.[dev]'` includes it).
-3. The `${user_config.stateDir}` value is empty. The MCP server treats an empty
-   `VERIFICATION_GATE_STATE_DIR` as unset and uses the default state directory, so
-   this is safe.
+3. `VERIFICATION_GATE_STATE_DIR` is needed in the environment if you use a custom
+   state directory; hooks and MCP must inherit the same value.
 
 MCP state and hook state must point at the same directory for claims to see hook
-evidence. Hooks in this revision always use the default state directory; they do not
-read the plugin's `stateDir` option. If you set a custom `stateDir`, MCP and hooks
-will use different stores. Leave `stateDir` unset unless you also override the hook
-environment yourself.
+evidence. Both hooks and the MCP server read `VERIFICATION_GATE_STATE_DIR` from the
+inherited environment; export the same value before launching Claude Code if you use a
+custom directory, otherwise both use the default state directory.
 
 ---
 
@@ -222,7 +216,7 @@ VERIFICATION_GATE_MODE=strict verification-gate hook claude-code --event stop
 | Mode | Collection hooks | `Stop` / `SubagentStop` with an unsupported claim |
 |---|---|---|
 | `advisory` (default when neither flag nor env is set) | Records evidence, returns `additionalContext` with the evidence ID. | Emits `systemMessage`; **never blocks**. |
-| `strict` | Same collection. | Emits `{"decision":"block","reason":...}`. After 3 consecutive blocks for the same `(session_id, agent_id, event)` it allows the stop with a warning. The cap is the constant `DEFAULT_STOP_BLOCK_CAP = 3`, not a configured value. |
+| `strict` | Same collection. | Emits `{"decision":"block","reason":...}`. After 3 consecutive blocks (configurable with `VERIFICATION_GATE_STRICT_BLOCK_LIMIT`, 1..10; invalid values fall back to 3) for the same `(session_id, agent_id, event)` it allows the stop with a warning. |
 | `disabled` | Reads no stdin, writes nothing, stores nothing. | Same. |
 
 ### Enabling strict mode through the plugin
@@ -253,15 +247,13 @@ Resolution order:
 2. `VERIFICATION_GATE_MODE` in the hook process environment.
 3. `advisory`.
 
-The manifest's `mode` user option is still **not connected**: Claude Code exports
-user options as `CLAUDE_PLUGIN_OPTION_<KEY>`, and `bin/verification-gate-hook` does
-not translate `CLAUDE_PLUGIN_OPTION_MODE` into `VERIFICATION_GATE_MODE`. Setting the
-option with `/plugin configure` alone will not change enforcement. Export the
-environment variable instead.
-
-The same applies to `strictBlockLimit` and `evidenceFreshnessMinutes`: the manifest
-values are now valid, but the adapter does not read them. The block cap is 3; claim
-freshness defaults come from the engine's per-claim defaults.
+v0.3 removed the manifest `userConfig` options. The supported settings are the
+environment variables `VERIFICATION_GATE_MODE`, `VERIFICATION_GATE_STRICT_BLOCK_LIMIT`
+(1..10, default 3), `VERIFICATION_GATE_MAX_EVIDENCE_AGE_SECONDS` (1..604800) and
+`VERIFICATION_GATE_STATE_DIR`, inherited by hooks and MCP from the launching
+environment (or `.claude/settings.json` `env`). `[verification] mode` in a project
+`verification-gate.toml` is not read by hooks (documented in
+`docs/v0.3/POLICY_ENFORCEMENT_REPORT.md`).
 
 If you prefer not to rely on the environment, use a **project-local** hook
 configuration. Copy `examples/claude-code/settings.strict.example.json` into
@@ -310,7 +302,7 @@ $ .venv/bin/verification-gate schema --check schemas
 }
 ```
 
-`plugin show` prints the manifest as JSON (no top-level `hooks` key; 0.2.0).
+`plugin show` prints the manifest as JSON (no top-level `hooks` key; 0.3.0).
 `schema --check` exits `0` when the schemas match and `1` when they are stale.
 
 `health` reports the engine/schema version, state directory, project ID, mode,
@@ -320,7 +312,7 @@ actual output on this checkout):
 
 ```json
 {
-  "engine_version": "0.2.0",
+  "engine_version": "0.3.0",
   "schema_version": "1.0",
   "state_dir": "/Users/you/.local/state/verification-gate",
   "mode": "advisory",
@@ -587,8 +579,8 @@ What this means in practice:
 | Claim is `PARTIAL` | Some requirements were observed, not all (for example incomplete test counts). | Read `missing_evidence` and `requirements`; re-run with complete output. |
 | Claim is `STALE` | Evidence is older than the freshness window. | Re-run the operation. `max_evidence_age_seconds` can raise the window per claim. |
 | Strict mode never blocks | `VERIFICATION_GATE_MODE` was not exported, so hooks fall back to advisory. | `export VERIFICATION_GATE_MODE=strict` before launching Claude Code, or use a project-local hook configuration with `--mode strict` (§6). |
-| MCP claims cannot see hook evidence | `stateDir` is applied only to the MCP server; hooks use `VERIFICATION_GATE_STATE_DIR` from the environment. | Export the same `VERIFICATION_GATE_STATE_DIR` before launching Claude Code, or leave `stateDir` unset. |
-| `claude plugin validate` reports a manifest problem | Static checks pass in this checkout, but the CLI was not available to confirm. | Run it and compare with `LIVE_TEST_REPORT.md` §4; do not assume it passed. |
+| MCP claims cannot see hook evidence | Hooks and MCP must inherit the same state directory. | Export the same `VERIFICATION_GATE_STATE_DIR` before launching Claude Code (default is shared). |
+| `claude plugin validate` reports a manifest problem | Validated locally with CLI 2.1.353 (`--strict` passed); your installed version may differ. | Re-run `claude plugin validate . --strict` and check `docs/v0.3/PLUGIN_RUNTIME_VALIDATION.md`. |
 | `probe_http` refuses your URL | The target is loopback/private/reserved, or the URL has credentials. | Use a public host, or set `VERIFICATION_GATE_ALLOW_PRIVATE=1` only when you intend to allow private targets. |
 | A task's requirements never become verified | Task requirements are specifications, not evidence. | Submit one `claim_evidence` per requirement with fresh evidence. |
 | Plugin loads but commands are missing | Manifest `commands` is an object map; the default `commands/` scan is replaced. | Confirm each `source` path exists. Static check passes in this checkout. |
@@ -637,10 +629,10 @@ To remove the Python package, delete the virtual environment or uninstall it:
 
 ## 15. What this quickstart does not prove
 
-- It does not prove that Claude Code loads this manifest or these hooks. The CLI is
-  absent and no live session was run.
-- It does not prove that the manifest passes `claude plugin validate`; static checks
-  predict `Validation passed`, but that is not an observation.
+- It does not prove hooks fire in a live authenticated session; no authenticated session
+  was run. (Manifest validation/loading was verified separately with isolated CLI
+  2.1.353: `claude plugin validate . --strict` passed and `--plugin-dir` details listed
+  1 skill, 1 agent, 16 hooks, 1 MCP server.)
 - It does not prove that hooks fire once rather than twice under the real loader, or
   that real payload shapes, timing, and `Stop` continuation behavior match the
   fixtures.
@@ -649,8 +641,9 @@ To remove the Python package, delete the virtual environment or uninstall it:
   live session.
 - It does not prove MCP transport interoperability beyond the in-process MCP tests in
   `tests/integration/test_mcp.py`.
-- It does not prove that plugin `userConfig` values are applied; the `mode` option is
-  still not connected to hooks. The environment variables are the supported path.
+- Plugin `userConfig` was removed in v0.3; environment variables are the supported
+  configuration path. Validation and plugin loading were verified with CLI 2.1.353;
+  authenticated sessions remain untested.
 
 What *is* verified: the CLI, store, engine, hook adapter, lifecycle handlers, MCP
 server, and plugin structure shown above, via direct commands and focused tests.

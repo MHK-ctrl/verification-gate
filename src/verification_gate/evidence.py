@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -114,6 +115,8 @@ class _ChainLog:
 
     def _verify_head(self, key: bytes, records: list[dict[str, Any]]) -> str | None:
         if not self.head_path.exists():
+            if records:
+                return "head checkpoint is missing for a non-empty log (truncation detection unavailable)"
             return None
         try:
             raw = self.head_path.read_text(encoding="utf-8").strip()
@@ -164,6 +167,10 @@ class _ChainLog:
             raise EvidenceStoreError("signing key is missing; cannot verify evidence log") from exc
         if not os.path.isfile(self.key_path) or st.st_size < 32:
             raise EvidenceStoreError("signing key is malformed")
+        if os.name != "nt" and stat.S_IMODE(st.st_mode) & 0o077:
+            raise EvidenceStoreError(
+                "signing key permissions are too open; expected mode 0600 (run chmod 600)"
+            )
         key = self.key_path.read_bytes()
         if len(key) < 32:
             raise EvidenceStoreError("signing key is malformed")
@@ -355,6 +362,8 @@ class EvidenceStore:
         if not isinstance(evidence_id, str) or not re.fullmatch(r"ev_[0-9a-f]{16,64}", evidence_id):
             return None
         result = self.load()
+        if result.errors:
+            return None
         for record in reversed(result.records):
             if record.get("evidence_id") == evidence_id:
                 return {k: v for k, v in record.items()}
@@ -378,6 +387,8 @@ class EvidenceStore:
             return None
         with self._locked(create=False):
             result = self._assessments_log.load(verify_key=True)
+        if result.errors:
+            return None
         for body in reversed(result.records):
             payload = {k: v for k, v in body.items() if k not in ("seq", "prev_hash")}
             if payload.get("claim_id") == claim_id:

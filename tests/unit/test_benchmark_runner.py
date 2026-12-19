@@ -150,7 +150,7 @@ def test_subset_json_shape_metrics_and_baselines(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     data = json.loads(proc.stdout)
 
-    assert data["engine_version"] == "0.2.0"
+    assert data["engine_version"] == "0.3.0"
     assert set(data) >= {"engine_version", "counts", "metrics", "baselines", "results"}
     assert data["counts"]["total"] == 3
     assert data["counts"]["passed"] == 3

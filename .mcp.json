@@ -3,11 +3,10 @@
     "verification-gate": {
       "type": "stdio",
       "command": "verification-gate",
-      "args": ["mcp"],
-      "alwaysLoad": true,
-      "env": {
-        "VERIFICATION_GATE_STATE_DIR": "${user_config.stateDir}"
-      }
+      "args": [
+        "mcp"
+      ],
+      "alwaysLoad": true
     }
   }
 }
