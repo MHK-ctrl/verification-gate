@@ -17,8 +17,8 @@ Not published, not merged to `main`. Schema `1.0` unchanged.
   `task complete`, `task report` (`--format text|json`), and `evidence --verify`.
 - MCP tools `add_task_evidence` and `evaluate_task` (12 → 14 tools), enabling a complete
   begin → attach evidence → evaluate/complete workflow over stdio.
-- `tests/standalone/`: 11 end-to-end scenario/CLI tests (scenarios 1–10 + CLI workflow) and
-  2 real-stdio MCP workflow tests; `docs/standalone/` quickstart, CLI workflow, architecture,
+- `tests/standalone/`: 12 end-to-end scenario/CLI tests (scenarios 1–10 + CLI workflow + policy-change
+  detection) and 2 real-stdio MCP workflow tests; `docs/standalone/` quickstart, CLI workflow, architecture,
   integration contract, e2e/MCP/final test reports, security review and baseline.
 - README/INTEGRATIONS repositioned: standalone CLI/Python/MCP primary, Claude Code plugin
   optional. Example policy verified to parse with the strict loader.

@@ -367,9 +367,10 @@ The plugin supplies the same server inline and in `.mcp.json` with
 
 `verification-gate.toml` is a strict TOML policy document parsed by
 `verification_gate.policy`. When present in the project root, CLI/MCP `task begin`
-loads it and records `policy_source: "file"` plus a SHA-256
-`policy_fingerprint`; otherwise a fixed empty advisory policy is used
-(`policy_source: "default"`). An invalid policy fails with a visible error
+loads it and returns `policy_source: "file"` (MCP) or the resolved policy path (CLI)
+plus a SHA-256 `policy_fingerprint`; otherwise the shared default policy is used
+(`policy_source: "default"`). `policy_source` is response metadata; the task record
+stores only the fingerprint. An invalid policy fails with a visible error
 (CLI exit 2 / MCP `ToolError`). `verification-gate policy init` generates a valid template.
 
 Requirements use `claim_type` plus `parameters` (CLI tuple/JSON uses `params` or
@@ -381,7 +382,8 @@ Standalone flow: `task begin` (CLI) or `begin_task` (MCP) → record evidence
 (CLI) or `add_task_evidence` (MCP) → `task evaluate`/`evaluate_task` →
 `task complete`/`evaluate_task(complete=true)`. `evaluate_task` reports
 `complete|incomplete|policy_mismatch`; `complete: true` only flips task status when
-every requirement's assessment is `VERIFIED`. `examples/policy/verification-gate.toml`
+every requirement's assessment is `VERIFIED`. Repeat completion on an already-completed
+task is rejected (CLI exit 2 / MCP tool error). `examples/policy/verification-gate.toml`
 parses with the loader. Policy fingerprint mismatches return `policy_mismatch`.
 `[verification] mode` in TOML is not read by hooks (see `POLICY_ENFORCEMENT_REPORT.md`).
 

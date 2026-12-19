@@ -472,7 +472,7 @@ def _project_policy_for_evaluation(root: Path, policy_arg: str | None) -> tuple[
     Returns (policy, source) where policy is None only when neither exists. Using the
     project file by default ensures a later policy edit is detected as policy_mismatch.
     """
-    from .policy import PolicyError, load_policy
+    from .policy import PolicyError, default_policy, load_policy
 
     if policy_arg:
         target = Path(policy_arg).expanduser()
@@ -486,7 +486,10 @@ def _project_policy_for_evaluation(root: Path, policy_arg: str | None) -> tuple[
             return load_policy(candidate), os.fspath(candidate)
         except (PolicyError, OSError) as exc:
             raise _CliInputError(f"project policy is invalid: {_safe_text(str(exc), 300)}") from exc
-    return None, "task-recorded"
+    # Match MCP: no project policy means the shared default policy, so deleting a
+    # previously-used policy file (or omitting an external --policy) is detected as
+    # policy_mismatch instead of silently skipping the fingerprint check.
+    return default_policy(), "default"
 
 
 def _task_report_text(task: dict[str, Any], evaluation: dict[str, Any], policy_source: str) -> str:

@@ -117,6 +117,12 @@ def test_scenario_01_verified_file_modification(tmp_path: Path) -> None:
     assert completed.returncode == 0, completed.stderr
     assert json.loads(completed.stdout)["completed_at"]
 
+    # Wrong hash: same file, different expected digest must NOT verify.
+    ws.begin("file-wrong-task", [{"claim_type": "file_hash_matches", "parameters": {"path": "hello.txt", "sha256": "0" * 64}}])
+    rc_wrong, eval_wrong = ws.evaluate("file-wrong-task")
+    assert rc_wrong == 1
+    assert eval_wrong["requirements"][0]["assessment_status"] == "CONTRADICTED"
+
 
 def test_scenario_02_missing_evidence(tmp_path: Path) -> None:
     ws = Workspace(tmp_path)
@@ -420,3 +426,9 @@ def test_policy_change_detected_without_explicit_policy_flag(tmp_path: Path) -> 
     rc2, evaluation2 = ws.evaluate("policy-change-task")
     assert rc2 == 1
     assert evaluation2["status"] == "policy_mismatch"
+    # Deleting the project policy after task creation must also be detected (CLI
+    # falls back to the shared default policy, which differs from the recorded one).
+    policy.unlink()
+    rc3, evaluation3 = ws.evaluate("policy-change-task")
+    assert rc3 == 1
+    assert evaluation3["status"] == "policy_mismatch"

@@ -7,7 +7,7 @@ No Claude Code, Anthropic account, model API, Docker, database, or cloud service
 
 ```text
 .venv/bin/pytest -o addopts="" -q
-973 passed, 3 skipped in 56.62s
+973 passed, 3 skipped in 58.30s
 ```
 
 - 3 skipped = opt-in live endpoint tests (`VERIFICATION_GATE_LIVE_HTTP=1`); not required for

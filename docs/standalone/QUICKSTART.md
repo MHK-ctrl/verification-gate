@@ -85,7 +85,10 @@ Attach the resulting `ev_...` id to the task:
 verification-gate task add-evidence hello-task ev_... --root .
 ```
 
-An agent (or you) cannot set a status; only the engine computes it.
+An agent (or you) cannot set a status; only the engine computes it. Same-user caveat: any
+same-user process/agent with shell access can invoke the CLI or `EvidenceStore.append` and
+create trusted-format records; run untrusted agents sandboxed without access to the state
+directory, signing key, or CLI (see `docs/standalone/SECURITY_REVIEW.md` SEC-01).
 
 ## 5. Evaluate, complete, and understand the result
 

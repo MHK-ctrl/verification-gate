@@ -73,3 +73,18 @@ document the CLI fallback edge) and correct the stale doc statements IR-02..IR-0
 release. **Standalone is ready for release review; it is not itself a release approval.**
 No authenticated Claude Code runtime validation is needed for this standalone milestone;
 Claude Code remains optional.
+
+## Lead remediation disposition (post-review)
+
+| ID | Status | Action |
+|---|---|---|
+| IR-01 MEDIUM | **Fixed** | CLI `_project_policy_for_evaluation` now returns the shared `default_policy()` when no project policy exists (matching MCP), so policy deletion and external-`--policy` omission produce `policy_mismatch`; deletion case added to `test_policy_change_detected_without_explicit_policy_flag`. |
+| IR-02 LOW | **Fixed** | `docs/standalone/ARCHITECTURE.md` caveat replaced with the actual behavior (`health` exits 0, `mcp.importable: false` without extra). |
+| IR-03 LOW | **Fixed** | `docs/standalone/INTEGRATION_CONTRACT.md` now describes task surfaces as stable/implemented and tested. |
+| IR-04 LOW | **Fixed** | `CLI_WORKFLOW.md`/`INTEGRATIONS.md` now state CLI `policy_source` is `"default"` or the resolved path, MCP uses `"default"`/`"file"`, and source is response metadata (task stores fingerprint only). |
+| IR-05 LOW | **Documented** | Repeated `task complete` on a completed task exits 2 ("already completed"); MCP returns a tool error. Documented in CLI_WORKFLOW/INTEGRATIONS. |
+| IR-06 LOW | **Fixed** | CHANGELOG updated to 12 standalone scenario/CLI tests + 2 MCP tests = 14. |
+| IR-07 INFO | **Fixed/Clarified** | Scenario 1 now asserts wrong-hash → CONTRADICTED; scenario 6/9 assertions remain meaningful status checks documented in the report. |
+| IR-08 INFO | **Fixed** | LIMITATIONS L16 updated to reflect isolated CLI 2.1.353 validation/load (no authenticated session); QUICKSTART adds SEC-01 same-user caveat pointer. |
+
+Re-run after fixes: `.venv/bin/pytest tests/standalone tests/integration/test_policy_cli.py -o addopts="" -q` → 17 passed in 7.96s; ruff/mypy clean. Full-suite result recorded in `FINAL_TEST_REPORT.md` after final commit.

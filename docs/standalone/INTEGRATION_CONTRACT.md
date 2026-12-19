@@ -11,14 +11,11 @@ Two rules drive the contract:
 2. Only the engine assigns a status. Only `VERIFIED` (with
    `allowed_to_claim: true`) permits stating the completion claim as verified.
 
-> **In-progress task surfaces.** The lead is adding the standalone task lifecycle
-> across interfaces: CLI `task begin`, `task add-evidence`, `task complete`,
-> `task report`, and MCP tools `add_task_evidence` and `evaluate_task`. They are
-> present in the working tree at the time of writing (arguments noted below), but
-> exact flags and response shapes are **subject to final `--help` / `tools/list`
-> / tests**. Existing task operations (`task list|status|evaluate`, MCP
-> `begin_task|get_task|register_requirements`) are stable. This contract does not
-> claim authenticated Claude Code validation; Claude Code is not required.
+> **Stable standalone task surfaces (0.3.0).** CLI `task begin`, `task add-evidence`,
+> `task complete`, `task report` and MCP tools `add_task_evidence` and `evaluate_task`
+> are implemented, tested (`tests/standalone/`), and covered by `--help`/`tools/list`.
+> This contract does not claim authenticated Claude Code validation; Claude Code is
+> not required.
 
 ## 1. Interfaces
 
@@ -339,7 +336,7 @@ Per-command notes:
 - `task`: `status`/`report` not-found exit 1; `add-evidence` missing evidence exits
   2; `complete` refused exits 1 with evaluation JSON on stdout; `report` exits 0
   only when evaluation is `complete`. Exact per-subcommand edge cases/flags are
-  subject to final `--help`/tests while task commands are being finished.
+  covered by `tests/standalone/` and `--help`.
 - `health`: `ACTIVE`/`DISABLED` exit 0, `DEGRADED`/`MISCONFIGURED` exit 1. It does
   not require the optional `mcp` extra; `mcp.importable` reports whether the MCP SDK
   can be imported.
@@ -582,7 +579,7 @@ with `VERIFICATION_GATE_STATE_DIR=/var/lib/vg`. Tool-call arguments:
 //    in the same state dir/project (as in 8.1), or uses probe_http for HTTP:
 {"name": "probe_http", "arguments": {"url": "https://app.example.com/health", "session_id": "run-42"}}
 
-// 3. In-progress task tools (lead additions; confirm with tools/list)
+// 3. Standalone task tools
 {"name": "add_task_evidence", "arguments": {"task_id": "fix-login", "evidence_ref": "ev_<24 hex>"}}
 {"name": "evaluate_task", "arguments": {"task_id": "fix-login"}}
 {"name": "evaluate_task", "arguments": {"task_id": "fix-login", "complete": true}}

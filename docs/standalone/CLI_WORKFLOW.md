@@ -49,8 +49,8 @@ verification-gate task begin file-task \
 
 Output (JSON) includes:
 `task` (task_id, status `open`, policy_fingerprint, requirements with deterministic
-`req_<16 hex>` ids, `evidence_refs: []`, created_at/updated_at), `policy_source`
-(`default`/`file`/`--policy` path), `policy_fingerprint`, `requirement_count`.
+`req_<16 hex>` ids, `evidence_refs: []`, created_at/updated_at), `policy_source` (`"default"` or the resolved policy file path; response metadata only—the
+task stores the fingerprint, not the source), `policy_fingerprint`, `requirement_count`.
 
 Task requirements declare **what must be verified** (`claim_type` + `parameters`).
 Evidence/status fields in requirements are rejected. Task ids are validated.
@@ -110,7 +110,9 @@ verification-gate task evaluate file-task --root ... --state-dir ...
 
 verification-gate task complete file-task --root ... --state-dir ...
 # exit 0 only when every requirement is satisfied; otherwise prints the evaluation JSON
-# to stdout, an error to stderr, exits 1, and the task remains open.
+# to stdout, an error to stderr, exits 1, and the task remains open. Calling complete
+# again on an already-completed task is rejected (exit 2, "already completed"); it is
+# not silently treated as a fresh completion.
 
 verification-gate task report file-task --root ... --state-dir ...
 # human-readable text; --format json for machine-readable task+evaluation report
@@ -123,7 +125,7 @@ task: t1
 task_status: open
 evaluation: complete
 policy_fingerprint: a18a6d5aa24b5fe4e323646993a017aec00c0c1b7592e299f8c3e26fe94cd190
-policy_source: task-recorded
+policy_source: default
 created_at: 2026-12-19T07:17:20.067Z
 evaluated_at: 2026-12-19T07:17:20.272Z
 requirements: 1/1 satisfied

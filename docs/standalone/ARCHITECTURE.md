@@ -83,7 +83,7 @@ engine, CLI dispatch, MCP server, or any core module.
   `verification_gate`, `cli`, `engine`, `evidence`, `tasks`, `policy`, `validators`,
   `detectors`, `integrations.claude_code`, and `verification_gate.mcp` succeeded
   without loading any `mcp` module. `verification-gate mcp` exited 2 with the
-  install hint; see the `health` caveat in §7.
+  install hint; `health` reports `mcp.importable: false` without failing.
 
 ## 3. Data flow
 
@@ -279,10 +279,9 @@ Layer C is covered by fixture-based unit/integration tests and static plugin
 structure validation; standalone behavior is exercised without any Claude Code
 binary or login.
 
-### Known caveat in this revision: `health` and the `mcp` extra
+### Optional `mcp` extra and `health`
 
-`verification-gate health` performs an eager `from .mcp import server` check so it
-can report `"mcp": {"importable": true}`. Because that imports the optional `mcp`
-SDK, an environment **without** the `mcp` extra currently gets exit code 3
-(`internal error: No module named 'mcp'`) from `health`, even though all core
-commands and Python API work. Verified with an import hook blocking `mcp`.
+`verification-gate health` attempts an optional import of the MCP server to report
+`"mcp": {"importable": true|false}`. Without the `mcp` extra it exits 0 and reports
+`importable: false`; all core CLI/Python commands work without the extra. Verified with a
+wheel install containing core dependencies only and with an import hook blocking `mcp`.
