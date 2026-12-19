@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import sys
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -49,6 +50,8 @@ def test_append_load_roundtrip_and_signature(tmp_path):
 
 
 def test_key_and_project_permissions(tmp_path):
+    if sys.platform == "win32":
+        pytest.skip("POSIX file mode bits are not enforced on Windows")
     store, _ = make_store(tmp_path)
     store.append(type="process", details=process_details(), origin="test")
     key_mode = stat.S_IMODE(os.stat(store.key_path).st_mode)
