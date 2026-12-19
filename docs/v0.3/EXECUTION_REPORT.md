@@ -44,8 +44,8 @@ and regenerated assessment schema; schema contract remains `1.0`.
   completed by the lead (runtime evidence, policy, accuracy, performance, security) or
   left as explicit documented limitations (key rotation, storage segmentation).
 - One fresh independent reviewer agent was launched at the end for
-  `docs/v0.3/INDEPENDENT_REVIEW.md` (result recorded in that file; if the agent timed out,
-  the file states lead-only review).
+  `docs/v0.3/INDEPENDENT_REVIEW.md`, but it did not return a report within the session
+  window; the file explicitly marks independent review as not completed (lead-only review).
 
 ## D. Real Claude Code validation
 
@@ -172,8 +172,10 @@ store append median 0.77 ms, load 60 records 0.65 ms. No live-session overhead m
 
 ## J. Independent review
 
-See `docs/v0.3/INDEPENDENT_REVIEW.md` (separate reviewer agent; or explicit "not completed —
-lead-only review" statement if reviewer unavailable). Lead review is in `SECURITY_REVIEW.md`.
+**Independent review not completed — final review performed by the lead agent only.**
+A separate reviewer subagent was launched at the end of the session but returned no report
+within the session window. `docs/v0.3/INDEPENDENT_REVIEW.md` records this explicitly; the
+lead's review in `SECURITY_REVIEW.md` is not relabelled as independent.
 
 ## K. Release readiness
 

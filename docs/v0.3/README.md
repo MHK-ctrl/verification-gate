@@ -16,7 +16,7 @@ pending; nothing here is a claim of completed work.
 | `PERFORMANCE_REPORT.md` | Measured latency | Complete (local workstation measurements) |
 | `SECURITY_REVIEW.md` | Security findings | Complete (lead review) |
 | `EXECUTION_REPORT.md` | Final milestone report | Complete |
-| `INDEPENDENT_REVIEW.md` | Independent final review | Separate reviewer agent (see file) |
+| `INDEPENDENT_REVIEW.md` | Independent final review | **Not completed** — reviewer agent did not return; lead-only review |
 
 Rules for this directory:
 
