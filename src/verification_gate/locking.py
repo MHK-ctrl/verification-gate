@@ -11,17 +11,23 @@ from __future__ import annotations
 import contextlib
 import os
 from collections.abc import Iterator
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
+_fcntl: Any = None
 try:  # POSIX
-    import fcntl as _fcntl
-except ImportError:  # pragma: no cover - Windows
-    _fcntl = None  # type: ignore[assignment]
+    import fcntl as _fcntl_impl
 
+    _fcntl = _fcntl_impl
+except ImportError:  # pragma: no cover - Windows
+    pass
+
+_msvcrt: Any = None
 try:  # Windows
-    import msvcrt as _msvcrt
+    import msvcrt as _msvcrt_impl
+
+    _msvcrt = _msvcrt_impl
 except ImportError:  # pragma: no cover - POSIX
-    _msvcrt = None  # type: ignore[assignment]
+    pass
 
 
 def lock_backend() -> str:
