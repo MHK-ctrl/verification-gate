@@ -13,8 +13,8 @@ uploaded or published.
 
 | Artifact | Size (bytes) | SHA-256 |
 |---|---:|---|
-| `verification_gate-0.3.0-py3-none-any.whl` | 135,389 | `64fef6d35f5ee247b06b15242bd49fb267bd8a8b95bdbb03bc8c552e1dca6756` |
-| `verification_gate-0.3.0.tar.gz` | 449,142 | `46014d346a1373f0aa34fe0bf9af04901ed96d50b35174edc05440ef73f938f7` |
+| `verification_gate-0.3.0-py3-none-any.whl` | 136,635 | `d6a94c38df4980004c8d8daadd4d2e2ddefbc9b1cdf90f01c76c9401237bd647` |
+| `verification_gate-0.3.0.tar.gz` | 463,364 | `21456221d26fa22d105e7dff4b23f2531bb3beb4af70c33078f2668c88b9e070` |
 
 (Note: Python wheel/sdist timestamps are embedded in archives; byte hashes can vary on
 rebuild. Recorded hashes identify the audited build.)
@@ -74,3 +74,5 @@ MCP stdio client (official mcp SDK) against installed package:
 - No build reproducibility test (bit-identical rebuild) performed; archive byte hashes will
   differ across rebuild timestamps. Functional build verified twice (lead + packaging audit).
 - No code-signing/SBOM/provenance attestation generated; out of scope for v0.3.
+
+Note: these hashes are for the build from audit code commit `9733b02` plus release docs as of that commit; a follow-up docs-only commit can change the sdist byte hash (docs are included in sdist) while leaving the wheel unchanged. Rebuild from the final approved release commit before publishing.

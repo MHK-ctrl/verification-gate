@@ -48,10 +48,10 @@ This checklist separates pre-release validation (done in the audit) from publica
 
 ## 5. Package artifacts — DONE (local)
 
-- [x] Wheel built: `verification_gate-0.3.0-py3-none-any.whl` (135,389 bytes; SHA-256
-  `64fef6d35f5ee247b06b15242bd49fb267bd8a8b95bdbb03bc8c552e1dca6756`).
-- [x] Sdist built: `verification_gate-0.3.0.tar.gz` (449,142 bytes; SHA-256
-  `46014d346a1373f0aa34fe0bf9af04901ed96d50b35174edc05440ef73f938f7`).
+- [x] Wheel built: `verification_gate-0.3.0-py3-none-any.whl` (136,635 bytes; SHA-256
+  `d6a94c38df4980004c8d8daadd4d2e2ddefbc9b1cdf90f01c76c9401237bd647`).
+- [x] Sdist built: `verification_gate-0.3.0.tar.gz` (463,364 bytes; SHA-256
+  `21456221d26fa22d105e7dff4b23f2531bb3beb4af70c33078f2668c88b9e070`).
 - [x] Wheel/sdist contents inspected: plugin bundled; no caches/secrets/keys/personal paths.
 - [x] Fresh core-only venv smoke: version, health (`mcp.importable: false`), CLI file task
   VERIFIED/complete, `evidence --verify` ok.
