@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-19 (with work started 2026-12-18 UTC)  
 **Repository:** https://github.com/MHK-ctrl/verification-gate  
-**Branch:** `remediation/0.2.0` (to be merged/pushed to `main`)  
-**Reviewed code commit:** `bc0fb97` (this report is committed immediately after)  
+**Branch:** `main` (plus `remediation/0.2.0`)  
+**Reviewed code commit:** `bc0fb97`; later CI-fix commits `aa0be3c`, `aa7ebe4`, `565854e`; this report update is the commit immediately after  
 **Baseline commit:** `6652649c6956a61214df388591ba2e21ed85077c`  
 **Package version:** `0.2.0` (schema `1.0`)
 
@@ -15,7 +15,7 @@
 
 - Completed: baseline report, 10-subagent deployment, native Claude Code plugin, 16 lifecycle hook events, task-scoped policy/requirements, layered detection, 12 MCP tools, live git remote/release/HTTP improvements, portable locking, signed head checkpoint, expanded 111-case benchmark, docs/limitations register refresh, independent review + remediation addendum, full test/lint/type/build/benchmark verification, and public GitHub update.
 - **Declared blocker:** no `claude` CLI is installed in this environment (`command -v claude` → absent), so real `claude plugin validate`, `--plugin-dir` loading, live hook dispatch, and an authenticated Claude Code session could **not** be run. All Claude Code validation is static + fixture-based and is labelled as such in `docs/claude-code/LIVE_TEST_REPORT.md`.
-- **Not run:** GitHub Actions workflow has not been executed here; actual results must be checked on GitHub after push.
+- **CI:** GitHub Actions run `50441922764` on commit `565854e` passed all 7 jobs: Ubuntu 3.11/3.12/3.13, macOS 3.13, Windows 3.13, plugin validation, and package build/smoke test. Earlier Windows failures (mypy fcntl typing, file:// URLs, symlink hashing, POSIX-only test guards) were fixed and re-run green.
 
 ## B. Baseline (v0.1.0)
 
@@ -120,7 +120,7 @@ verification-gate 0.2.0 (engine 0.2.0, schema 1.0)
 wheel plugin manifest: True hooks: True
 ```
 
-- Platform matrix: CI workflow now defines Ubuntu 3.11/3.12/3.13 + macOS 3.13 + Windows 3.13, plus plugin and package jobs. **Not executed locally**; Windows path (msvcrt) is unit/design-reviewed, not run on Windows here.
+- Platform matrix: CI defines Ubuntu 3.11/3.12/3.13 + macOS 3.13 + Windows 3.13, plus plugin and package jobs. GitHub Actions run `50441922764` (commit `565854e`) passed all 7 jobs, including Windows pytest. Windows `msvcrt` locking was exercised through the Windows test run; POSIX file-mode assertions are explicitly skipped on Windows because Windows does not enforce POSIX mode bits.
 - Test suite composition: unit (schema/store/engine/detectors/policy/detection layers/git remote/release/benchmark/plugin), integration (CLI, MCP core+tools, hook+lifecycle+task gate+exit inference, health, policy CLI), adversarial (forged status, freshness/contradiction, git validators, path security, schema, secret redaction, store tamper, HTTP policy).
 - Packaging: wheel ships plugin under `verification_gate/plugin/`; editable fallback resolves repo-root plugin; sdist includes plugin/scripts/examples/docs.
 
@@ -156,13 +156,15 @@ Full register: `docs/LIMITATIONS.md`. Summary: 3 eliminated (L18 MCP collection,
 ## L. GitHub
 
 - Repository: https://github.com/MHK-ctrl/verification-gate (public, owner `MHK-ctrl`).
-- Branch: `remediation/0.2.0`; will be pushed/merged to `main`; verified code commit `bc0fb97` (this report is the subsequent commit).
-- Public accessibility and remote commit equality are verified after push (see final command output in the session and `git ls-remote` / `gh api`). No release tag, PyPI upload, or deployment was created.
+- Branch: `main` (also pushed `remediation/0.2.0`); verified code commit `bc0fb97`; CI-fix commits `aa0be3c`, `aa7ebe4`, `565854e`; this report update follows as the next commit.
+- Visibility: PUBLIC, default branch `main`, description unchanged. Public raw files (README, plugin manifest, hooks, execution report) returned HTTP 200.
+- CI: run `50441922764` on `565854e` — conclusion SUCCESS, all 7 jobs.
+- Remote equality verified with `gh api repos/MHK-ctrl/verification-gate/commits/main` after each push; final report commit is pushed and checked. No release tag, PyPI upload, or deployment was created.
 
 ## M. Remaining blockers
 
 1. **Live Claude Code runtime validation** — `claude` CLI absent; `claude plugin validate`, `--plugin-dir`, real hook payloads, `/hooks`, `/mcp`, compaction/task events, strict Stop behavior unverified live. Manual checklist in `docs/claude-code/QUICKSTART.md` / `LIVE_TEST_REPORT.md`.
-2. **GitHub Actions not yet observed** — workflow updated; results must be checked on GitHub after push (Windows runner untested locally).
+2. **CI on the final report-only commit** — CI passed all 7 jobs on the validated code commit `565854e`; a final docs-only push triggers another run that should be checked on GitHub.
 3. **Storage retention/key rotation/segmentation** — not implemented (head checkpoint + portable locking only).
 4. **Manifest `mode`/`strictBlockLimit`/`evidenceFreshnessMinutes`/`stateDir` hook wiring** — strict reachable via `VERIFICATION_GATE_MODE`; hooks use `VERIFICATION_GATE_STATE_DIR`; remaining manifest wiring incomplete.
 5. **No live network verification of registry probes** — unit-tested with mocks; HTTPS endpoints not exercised here.
