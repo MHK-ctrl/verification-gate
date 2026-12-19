@@ -14,7 +14,7 @@ uploaded or published.
 | Artifact | Size (bytes) | SHA-256 |
 |---|---:|---|
 | `verification_gate-0.3.0-py3-none-any.whl` | 136,635 | `d6a94c38df4980004c8d8daadd4d2e2ddefbc9b1cdf90f01c76c9401237bd647` |
-| `verification_gate-0.3.0.tar.gz` | 463,364 | `21456221d26fa22d105e7dff4b23f2531bb3beb4af70c33078f2668c88b9e070` |
+| `verification_gate-0.3.0.tar.gz` | 466,799 | `b4f6e259749695ca84a50d1b18931964c467a1fcacc9ec69914256394d2ffad1` |
 
 (Note: Python wheel/sdist timestamps are embedded in archives; byte hashes can vary on
 rebuild. Recorded hashes identify the audited build.)

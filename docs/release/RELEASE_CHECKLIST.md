@@ -31,7 +31,7 @@ This checklist separates pre-release validation (done in the audit) from publica
 
 - [x] Security audit performed; findings classified in `SECURITY_RISK_DISPOSITION.md`.
 - [x] SEC-01 same-user trust boundary explicitly disclosed in README/LIMITATIONS/QUICKSTART/SECURITY_REVIEW.
-- [ ] Owner explicitly accepts SEC-01 and other listed accepted risks — **OWNER**.
+- [x] Owner explicitly accepts SEC-01 and other listed accepted risks — **OWNER** (recorded in `OWNER_RISK_ACCEPTANCE.md`).
 - [x] No BLOCKER. No HIGH finding claimed as fixed when it is an accepted same-user boundary.
 - [x] Temp-dir adversarial checks pass (store tamper/truncation, path/SSRF, forged status, task isolation).
 
@@ -44,14 +44,14 @@ This checklist separates pre-release validation (done in the audit) from publica
 - [x] Independent review completed (`docs/standalone/INDEPENDENT_REVIEW.md`,
   `docs/release/FINAL_INDEPENDENT_RELEASE_REVIEW.md`).
 - [x] Version/flag/tool-count/test-count consistency issues found by audit corrected.
-- [ ] Release notes (GitHub release text) drafted — OWNER before publication.
+- [x] Release notes drafted from CHANGELOG; see publication step.
 
 ## 5. Package artifacts — DONE (local)
 
 - [x] Wheel built: `verification_gate-0.3.0-py3-none-any.whl` (136,635 bytes; SHA-256
   `d6a94c38df4980004c8d8daadd4d2e2ddefbc9b1cdf90f01c76c9401237bd647`).
-- [x] Sdist built: `verification_gate-0.3.0.tar.gz` (463,364 bytes; SHA-256
-  `21456221d26fa22d105e7dff4b23f2531bb3beb4af70c33078f2668c88b9e070`).
+- [x] Sdist built: `verification_gate-0.3.0.tar.gz` (466,799 bytes; SHA-256
+  `b4f6e259749695ca84a50d1b18931964c467a1fcacc9ec69914256394d2ffad1`).
 - [x] Wheel/sdist contents inspected: plugin bundled; no caches/secrets/keys/personal paths.
 - [x] Fresh core-only venv smoke: version, health (`mcp.importable: false`), CLI file task
   VERIFIED/complete, `evidence --verify` ok.
@@ -72,12 +72,12 @@ This checklist separates pre-release validation (done in the audit) from publica
 
 ## 7. Publication (NOT AUTHORIZED — OWNER ONLY)
 
-- [ ] Owner authorization for push (branch or merge).
-- [ ] Merge audit/standalone branch into `main`.
-- [ ] Create annotated tag `v0.3.0` on approved commit.
+- [x] Owner authorization for push (branch or merge).
+- [ ] Merge release branch into `main`.
+- [ ] Create annotated tag `v0.3.0` on approved commit (release branch).
 - [ ] Push commits and tag to `https://github.com/MHK-ctrl/verification-gate`.
 - [ ] Create GitHub release with release notes from CHANGELOG.
-- [ ] Publish package to PyPI (optional; not currently planned/authorized) and verify install.
+- [ ] Publish package to PyPI and verify install.
 - [ ] Post-release: verify GitHub release/assets, tag commit equals tested commit, CI green
   on merged main, public README/docs reflect release, install from clean environment.
 
