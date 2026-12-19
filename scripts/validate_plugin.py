@@ -11,6 +11,7 @@ Exit codes: 0 valid, 1 invalid.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -164,7 +165,7 @@ def check_hook_script() -> None:
     if not script.is_file():
         fail("missing bin/verification-gate-hook")
         return
-    if not script.stat().st_mode & 0o111:
+    if os.name != "nt" and not script.stat().st_mode & 0o111:
         fail("bin/verification-gate-hook is not executable")
 
 

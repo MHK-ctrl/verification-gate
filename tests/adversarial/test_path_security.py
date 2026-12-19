@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -197,6 +198,8 @@ def test_file_hash_match_mismatch_and_case_insensitive_sha(env: Env) -> None:
 
 
 def test_unreadable_file_hash_is_partial_not_verified(env: Env) -> None:
+    if sys.platform == "win32":
+        pytest.skip("chmod does not block reads on Windows")
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         pytest.skip("running as root: permission bits do not block reads")
     secret = env.root / "unreadable.txt"
@@ -246,4 +249,4 @@ def test_hash_helper_enforces_size_cap_and_no_follow(tmp_path: Path) -> None:
     link.symlink_to(outside)
     digest, error = _hash_regular_file(link)
     assert digest is None
-    assert error and error.startswith("open_failed:")
+    assert error in ("symlink_not_followed",) or error.startswith("open_failed:")

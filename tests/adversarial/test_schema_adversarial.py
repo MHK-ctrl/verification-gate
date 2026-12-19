@@ -293,7 +293,7 @@ def test_engine_rejects_traversal_repo_paths(tmp_path, env: Env) -> None:
     outside = tmp_path / "outside-repo"
     init_repo(outside)
     for repo in ("../outside-repo", str(outside), "sub/../../outside-repo"):
-        with pytest.raises(ClaimInputError):
+        with pytest.raises((ClaimInputError, SchemaValidationError)):
             env.claim(
                 "git_commit_exists",
                 parameters={"commit": "deadbeef", "repo": repo},

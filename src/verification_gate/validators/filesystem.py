@@ -77,6 +77,14 @@ def resolve_path(root: Path, path: str) -> tuple[Path, Path]:
 
 def _hash_regular_file(path: Path, *, max_bytes: int = MAX_HASH_BYTES) -> tuple[str | None, str | None]:
     """Hash a regular file without following a final symlink. Returns (sha256, error)."""
+    try:
+        pre = os.lstat(path)
+    except OSError as exc:
+        return None, f"open_failed:{exc.__class__.__name__}"
+    if stat.S_ISLNK(pre.st_mode):
+        return None, "symlink_not_followed"
+    if not stat.S_ISREG(pre.st_mode):
+        return None, "not_a_regular_file"
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
         fd = os.open(path, flags)

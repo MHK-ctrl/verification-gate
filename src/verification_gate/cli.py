@@ -9,6 +9,7 @@ diagnostics go to stderr. Tracebacks are only shown when
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -766,6 +767,11 @@ def _dispatch(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            with contextlib.suppress(ValueError, OSError):
+                reconfigure(newline="\n")
     parser = _build_parser()
     try:
         args = parser.parse_args(list(argv) if argv is not None else None)

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import stat
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -136,6 +137,8 @@ def test_tampered_assessment_log_detected(env: Env) -> None:
 
 
 def test_key_and_project_directory_permissions(tmp_path: Path) -> None:
+    if sys.platform == "win32":
+        pytest.skip("POSIX file mode bits are not enforced on Windows")
     root = tmp_path / "project"
     root.mkdir()
     store = EvidenceStore(state_dir=tmp_path / "state", project_root=root)

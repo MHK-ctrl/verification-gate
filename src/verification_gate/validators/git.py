@@ -28,7 +28,7 @@ _GIT_TIMEOUT = 5.0
 # URL, and a name is only used after its configured URL passes the same check,
 # so a poisoned ``.git/config`` cannot smuggle in a transport helper.
 _REMOTE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-_FILE_URL_RE = re.compile(r"^file:///[A-Za-z0-9._~%+/@-]{1,2047}$")
+_FILE_URL_RE = re.compile(r"^file:///[A-Za-z0-9._~%+/@:-]{1,2047}$")
 _HOST_RE = r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252})?"
 _PORT_RE = r"(?::[0-9]{1,5})?"
 _PATH_RE = r"(?:/[A-Za-z0-9._~%+/@-]{0,2047})?"

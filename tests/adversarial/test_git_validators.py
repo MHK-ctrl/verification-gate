@@ -204,7 +204,7 @@ def test_git_repo_symlink_escape_and_traversal_rejected(env: Env) -> None:
     (env.root / "repo-link").symlink_to(outside, target_is_directory=True)
 
     for repo in ("../outside-repo", str(outside), "repo-link"):
-        with pytest.raises(ClaimInputError):
+        with pytest.raises((ClaimInputError, SchemaValidationError)):
             env.claim(
                 "git_commit_exists",
                 parameters={"commit": outside_sha, "repo": repo},
@@ -231,7 +231,7 @@ def test_git_schema_and_validator_injection_strings_never_reach_git(
         with pytest.raises(SchemaValidationError):
             env.claim("git_commit_exists", parameters={"commit": "deadbeef", "repo": repo})
 
-    with pytest.raises(ClaimInputError):
+    with pytest.raises((ClaimInputError, SchemaValidationError)):
         env.claim("git_commit_exists", parameters={"commit": "deadbeef", "repo": "../escape"})
 
     for bad_ref in ("--upload-pack=evil", "-o", "a=b", "a b"):
