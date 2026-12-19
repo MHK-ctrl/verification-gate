@@ -23,7 +23,7 @@ change was attempted.
 | Development branch | `v0.3/claude-code-runtime-validation` |
 | Branch base | `9203ff44ac434934a5ea5ad5a67d2bef9e71d765` (v0.2.0) |
 | Prior v0.3 commits | `8ad78b7`, `35affec`, `d58ab22`, `b0e9cdf` |
-| Finalization commit | the commit that adds this report (HEAD of branch; see `git log -1`) |
+| Finalization commits | `903d415` (code + reports), followed by docs-only review-status commit (HEAD; see `git log -1`) |
 | `main` modification | none; never checked out/edited/pushed |
 | Published/pushed | release or tag: none; branch not pushed (network publication not performed) |
 | Working tree after final commit | clean |
